@@ -26,7 +26,9 @@ class TaskManeuver:
     KD: float = 0
     KM: float = 0.7 # V / (rad/s)
     MAX_TURN_RATIO: float = 0.5 # Max multiplier applied to target speed to stay on line
-    MERGE_TURN_RATIO: float = 0.2 # Multiplier applied to target speed when changing lanes
+    MERGE_TURN_RATIO: float = 0.2 # Multiplier applied to target speed when changing lanes]
+    HEADING_TOLLERANCE: float = 3.0 #starting tollerance (TUNE)
+    HEADING_KP: float = 0.1 #this is a complete guess rn (TUNE)
     LANE_DISTANCE: float = 20.0
 
 
@@ -219,10 +221,36 @@ class TaskManeuver:
 
             # Control motors to do an on-the-spot rotation to point ROMI at a given angle. 
             elif self.state == self.S7_POINT_AT_ANGLE: #currently only configures absolute heading
-                current_heading = self.sensor_data["imu"][0]
-                target_heading 
-                heading_error = target_heading - current_heading
+                imu = self.sensor_data.value.get("imu") #fresh imu data
+                if imu is None:#check if available
+                    self.set_targets(0.0, 0.0, "stop")
+                    self.maneuver_status.set({
+                    "ID": self.active_request_id,
+                    "status": "failed",
+                })
+                    self.state =self.S0_IDLE
+                
+                else:
+                    current_heading = imu[0]
+                    target_heading = self.starting_angle
 
+                    #wrap the heading angle
+                    heading_error = ((target_heading - current_heading + 180) % 360) - 180
+
+                    if abs(heading_error) <= self.HEADING_TOLLERANCE:
+                        self.set_targets(0.0, 0.0, "stop")
+
+                    else:
+                        turn_speed = self.HEADING_KP * (heading_error)
+                        max_turn_speed = abs(float(self.starting_speed))
+
+                        if turn_speed > max_turn_speed:
+                            turn_speed = max_turn_speed
+
+                        elif turn_speed < -max_turn_speed:
+                            turn_speed = -max_turn_speed
+
+                        self.set_targets(-turn_speed, turn_speed)
 
             yield self.state
 
