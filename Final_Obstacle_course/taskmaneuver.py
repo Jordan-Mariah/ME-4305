@@ -4,6 +4,7 @@ from time import ticks_us, ticks_diff, ticks_add
 from driver import Motor
 from encoder import Encoder
 from tshare import Share
+from taskcourse import TaskCourse
 from math import pi, isfinite, sin, radians
 import line_sensor # Only for constant access. Maybe a better solution
 
@@ -150,6 +151,13 @@ class TaskManeuver:
                 #see if data for imu
                 
                 #lane change 
+                if imu == None:
+                    self.set_targets(0.0, 0.0, "stop")
+                        self.maneuver_status.set({
+                        "ID": self.active_request_id,
+                        "status": "failed",
+                    })
+
                 #yaw angle (heading) relative ot the starting yaw angle
                 theta = ((imu[0] - self.theta_ref) + 180) % 360 - 180
                 position = (self.left_position_cm.value + self.right_position_cm.value) / 2 #center pos.
@@ -162,13 +170,17 @@ class TaskManeuver:
                     self.passed_center = True
                 #go back to line following once yaw angle is near zero
                 if abs(theta) <= 10 and self.passed_center:
-                    self.lane_change_flag.set(False)
-                    self.following_target.set(True)
-                    self.state = self.S2_FOLLOW_LINE
-                base = self.maneuver_request.value["speed"]
-                # Vl= Vbase(1-(k*dir))
-                self.set_targets(base * (1 - self.MERGE_TURN_RATIO * self.direction),
-                                    base * (1 + self.MERGE_TURN_RATIO * self.direction))
+                    self.set_targets(0.0, 0.0, "stop")
+                    self.maeuver_status.set({
+                        "ID": self.active_request_id,
+                        "status": "complete"
+                    })
+                    self.state = self.S0_IDLE
+                else:
+                    base = self.starting_speed
+                    # Vl= Vbase(1-(k*dir))
+                    self.set_targets(base * (1 - self.MERGE_TURN_RATIO * self.direction),
+                                        base * (1 + self.MERGE_TURN_RATIO * self.direction))
 
             #left and right targets should be 0 for stop
             elif self.state == self.S4_STOP_MOTOR:
