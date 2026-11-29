@@ -88,22 +88,27 @@ class TaskCourse:
 
                 
             elif self.state == self.PRE_LANE:
-
                 # go into line follow mode, may need to tune speeds
                 self.request_maneuver("line follow", 400, NotImplemented, 6)
                 current_position = ((self.left_position_cm + self.right_position_cm)/2) - ((self.start_position_right + self.start_position_left)/2)
-                if current_position > self.maneuver_request.value["distance"]:
+                if current_position > self.maneuver_request.value["distance"]: #status controleld by taskcourse
                     self.maneuver_complete()
                     self.enter_state(self.LANE_CHANGE)
 
 
             elif self.state == self.LANE_CHANGE:
                 self.request_maneuver( "lane change", NotImplemented, NotImplemented,4)
-                if self.maneuver_complete():
+                if self.maneuver_status.value["status"] == "complete": #status controlled by taskmaneuver
                     self.enter_state(self.GARAGE_APPROACH)
 
             elif self.state == self.GARAGE_APPROACH:
-                pass  # TODO: approach the garage.
+                self.request_maneuver("line follow", NotImplemented, NotImplemented, 6)
+                current_position = ((self.left_position_cm + self.right_position_cm)/2) - ((self.start_position_right + self.start_position_left)/2)
+                if self.sensor_data.value["white_background"] is True:
+                    self.maneuver_complete()
+                    self.enter_state(self.LANE_CHANGE)
+
+                
             elif self.state == self.GARAGE_ENTRY:
                 pass  # TODO: enter the garage.
             elif self.state == self.GARAGE_TRAVERSE:

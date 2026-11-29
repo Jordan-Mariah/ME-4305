@@ -16,8 +16,9 @@ class TaskManeuver:
     S2_FOLLOW_LINE = 2
     S3_MERGE_LANE = 3
     S4_STOP_MOTOR = 4
-    S5_BLIND_DRIVE = 5
-    S6_POINT_AT_ANGLE = 6
+    S5_BLIND_DRIVE_F = 5
+    S6_BLIN_DRIVE_R = 6
+    S7_POINT_AT_ANGLE = 7
 
     # Other task constants
     KP: float = 0.001
@@ -111,11 +112,14 @@ class TaskManeuver:
                     self.set_targets(0.0, 0.0, "stop")
                     self.state = self.S4_STOP_MOTOR
 
-                elif self.mode == "blind drive":
-                    self.state = self.S5_BLIND_DRIVE
+                elif self.mode == "blind drive forward":
+                    self.state = self.S5_BLIND_DRIVE_F
+
+                elif self.mode == "blind drive reverse":
+                    self.state = self.S6_BLIND_DRIVE_R
 
                 elif self.mode == "angle point":
-                    self.state = self.S6_POINT_AT_ANGLE
+                    self.state = self.S7_POINT_AT_ANGLE
 
                 else: #unknown mode
                     self.set_targets(0.0, 0.0, "stop")
@@ -148,54 +152,81 @@ class TaskManeuver:
                                      base * (1 + self.MAX_TURN_RATIO * line_position / -24))
 
             elif self.state == self.S3_MERGE_LANE:
-                #see if data for imu
+                #update imu data
+                imu = self.sensor_data.value.get("imu")
                 
                 #lane change 
-                if imu == None:
+                if imu is None:#check if available
                     self.set_targets(0.0, 0.0, "stop")
-                        self.maneuver_status.set({
-                        "ID": self.active_request_id,
-                        "status": "failed",
-                    })
+                    self.maneuver_status.set({
+                    "ID": self.active_request_id,
+                    "status": "failed",
+                })
+                    self.state =self.S0_IDLE
 
-                #yaw angle (heading) relative ot the starting yaw angle
-                theta = ((imu[0] - self.theta_ref) + 180) % 360 - 180
-                position = (self.left_position_cm.value + self.right_position_cm.value) / 2 #center pos.
-                #sideways displacement is sin(relative yaw angle)/change in poition
-                self.displacement += sin(radians(theta)) * (position - self.last_position)
-                self.last_position = position
-                #if passed half way then reverse curve
-                if abs(self.displacement) >= self.LANE_DISTANCE / 2 and not self.passed_center:
-                    self.direction *= -1 #to the right
-                    self.passed_center = True
-                #go back to line following once yaw angle is near zero
-                if abs(theta) <= 10 and self.passed_center:
-                    self.set_targets(0.0, 0.0, "stop")
-                    self.maeuver_status.set({
-                        "ID": self.active_request_id,
-                        "status": "complete"
-                    })
-                    self.state = self.S0_IDLE
                 else:
-                    base = self.starting_speed
-                    # Vl= Vbase(1-(k*dir))
-                    self.set_targets(base * (1 - self.MERGE_TURN_RATIO * self.direction),
-                                        base * (1 + self.MERGE_TURN_RATIO * self.direction))
+                    #yaw angle (heading) relative ot the starting yaw angle
+                    theta = ((imu[0] - self.theta_ref) + 180) % 360 - 180
+                    position = (self.left_position_cm.value + self.right_position_cm.value) / 2 #center pos.
+                    #sideways displacement is sin(relative yaw angle)*change in poition
+                    self.displacement += sin(radians(theta)) * (position - self.last_position)
+                    self.last_position = position
+                    #if passed half way then reverse curve
+                    if abs(self.displacement) >= self.LANE_DISTANCE / 2 and not self.passed_center:
+                        self.direction *= -1 #to the right
+                        self.passed_center = True
+                    #report completion then back to idle once yaw angle is near zero
+                    if abs(theta) <= 10 and self.passed_center:
+                        self.set_targets(0.0, 0.0, "stop")
+                        self.maneuver_status.set({
+                            "ID": self.active_request_id,
+                            "status": "complete"
+                        })
+                        self.state = self.S0_IDLE
+                    else:
+                        base = self.starting_speed
+                        # Vl= Vbase(1-(k*dir))
+                        self.set_targets(base * (1 - self.MERGE_TURN_RATIO * self.direction),
+                                            base * (1 + self.MERGE_TURN_RATIO * self.direction))
+
 
             #left and right targets should be 0 for stop
             elif self.state == self.S4_STOP_MOTOR:
                 self.set_targets(0.0, 0.0, "stop")
-                self.line_follow_flag.set(False)
-                self.lane_change_flag.set(False)
+                self.maneuver_status.set({
+                        "ID": self.active_request_id,
+                        "status": "stop",
+                    })
                 self.state = self.S0_IDLE
 
+
             # Roll forward at set speed. Read encoders to keep orientation constant.
-            elif self.state == self.S5_BLIND_DRIVE:
-                pass
+            elif self.state == self.S5_BLIND_DRIVE_F:
+                if self.mode != "blind drive":
+                    self.set_targets(0.0, 0.0, "stop")
+                    self.state = self.S4_STOP_MOTOR
+                    
+                elif self.mode == "blind drive":
+                    base = float(self.maneuver_request.value["speed"]) #set varriable for base wheel speed
+                    #set left and right target value shares for the motor task based on line pos. and base wheel speed
+                    self.set_targets(base, base, "rad/s")
+
+
+            elif self.state == self.S5_BLIND_DRIVE_R:
+                if self.mode != "blind drive reverse":
+                    self.set_targets(0.0, 0.0, "stop")
+                    self.state = self.S4_STOP_MOTOR
+                    
+                elif self.mode == "blind drive reverse":
+                    base = float(self.maneuver_request.value["speed"]) #set varriable for base wheel speed
+                    #set left and right target value shares for the motor task based on line pos. and base wheel speed
+                    self.set_targets(-base, -base, "rad/s") #base neg instead of dirrectly changing driver sign
+                
 
             # Control motors to do an on-the-spot rotation to point ROMI at a given angle. 
-            elif self.state == self.S6_POINT_AT_ANGLE:
+            elif self.state == self.S7_POINT_AT_ANGLE: #currently only configures absolute heading
                 pass
+
 
             yield self.state
 
