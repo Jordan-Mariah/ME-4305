@@ -35,7 +35,7 @@ class TaskManeuver:
     5)calling the Motor class for left or right motor '''
     def __init__(self, left_mode : Share, right_mode: Share, left_target: Share, right_target: Share,
                  left_velocity:Share, right_velocity:Share, left_position_cm:Share, right_position_cm:Share,
-                 next_effort:Share , sensor_data: Share, line_follow_flag: Share, lane_change_flag:Share,
+                 sensor_data: Share, line_follow_flag: Share, lane_change_flag:Share,
                  lane_change_dir:Share, following_target:Share, maneuver_request:Share, maneuver_status: Share, 
                  test_flags=(), period_ms=30):
         #Pull args
@@ -47,7 +47,6 @@ class TaskManeuver:
         self.right_velocity = right_velocity
         self.left_position_cm = left_position_cm
         self.right_position_cm = right_position_cm
-        self.next_effort = next_effort
         self.sensor_data = sensor_data
         self.line_follow_flag = line_follow_flag
         self.lane_change_flag = lane_change_flag
@@ -60,7 +59,6 @@ class TaskManeuver:
             raise ValueError("Maneuver period must be positive")
         self.period_ms = period_ms
         # Set starting values
-        self.active_setpoint = 0.0
         self.state = self.S0_IDLE
 
     def run(self):
@@ -76,11 +74,11 @@ class TaskManeuver:
 
             if self.state == self.S0_IDLE:
 
+                imu = self.sensor_data.value.get("imu")
                 self.update_requests()
 
                 if self.mode: #check for line follow
                     #the base wheel speed (rad/s)
-                    self.active_setpoint = float(self.next_effort.value)
                     self.state = self.S2_FOLLOW_LINE
                 #else:
                     #set the left and right target value shares for the motor task
@@ -106,7 +104,12 @@ class TaskManeuver:
                         self.displacement = 0.0
                         self.passed_center = False #for start of lane change
                         self.last_position = (self.left_position_cm.value + self.right_position_cm.value) / 2
-                    self.state = self.S3_MERGE_LANE
+                        self.state = self.S3_MERGE_LANE
+
+                    else:
+                        self.set_targets(0.0, 0.0, "stop")
+                        self.state = self.S4_STOP_MOTOR
+
 
                 elif self.mode == "stop":
                     self.set_targets(0.0, 0.0, "stop")
@@ -129,44 +132,35 @@ class TaskManeuver:
                     line_position = self.sensor_data.value.get("line")
                     if line_position is None:
                         line_position = 0.0
-                    base = self.active_setpoint #set varriable for base wheel speed
+                    base = float(self.maneuver_request.value["speed"]) #set varriable for base wheel speed
                     #set left and right target value shares for the motor task based on line pos. and base wheel speed
                     self.set_targets(base * (1 + self.MAX_TURN_RATIO * line_position / 25),
                                      base * (1 + self.MAX_TURN_RATIO * line_position / -24))
 
             elif self.state == self.S3_MERGE_LANE:
                 self.update_requests()
-                imu = self.sensor_data.value.get("imu")
                 #see if data for imu
-                if not self.line_follow_flag.value or imu is None:
-                    self.set_targets(0.0, 0.0, "stop")
-                    self.state = self.S4_STOP_MOTOR
-
-                #go back to line following if no lane change flag
-                elif not self.lane_change_flag.value:
-                    self.state = self.S2_FOLLOW_LINE
-
+                
                 #lane change 
-                else:
-                    #yaw angle (heading) relative ot the starting yaw angle
-                    theta = ((imu[0] - self.theta_ref) + 180) % 360 - 180
-                    position = (self.left_position_cm.value + self.right_position_cm.value) / 2 #center pos.
-                    #sideways displacement is sin(relative yaw angle)/change in poition
-                    self.displacement += sin(radians(theta)) * (position - self.last_position)
-                    self.last_position = position
-                    #if passed half way then reverse curve
-                    if abs(self.displacement) >= self.LANE_DISTANCE / 2 and not self.passed_center:
-                        self.direction *= -1 #to the right
-                        self.passed_center = True
-                    #go back to line following once yaw angle is near zero
-                    if abs(theta) <= 10 and self.passed_center:
-                        self.lane_change_flag.set(False)
-                        self.following_target.set(True)
-                        self.state = self.S2_FOLLOW_LINE
-                    base = self.active_setpoint
-                    # Vl= Vbase(1-(k*dir))
-                    self.set_targets(base * (1 - self.MERGE_TURN_RATIO * self.direction),
-                                     base * (1 + self.MERGE_TURN_RATIO * self.direction))
+                #yaw angle (heading) relative ot the starting yaw angle
+                theta = ((imu[0] - self.theta_ref) + 180) % 360 - 180
+                position = (self.left_position_cm.value + self.right_position_cm.value) / 2 #center pos.
+                #sideways displacement is sin(relative yaw angle)/change in poition
+                self.displacement += sin(radians(theta)) * (position - self.last_position)
+                self.last_position = position
+                #if passed half way then reverse curve
+                if abs(self.displacement) >= self.LANE_DISTANCE / 2 and not self.passed_center:
+                    self.direction *= -1 #to the right
+                    self.passed_center = True
+                #go back to line following once yaw angle is near zero
+                if abs(theta) <= 10 and self.passed_center:
+                    self.lane_change_flag.set(False)
+                    self.following_target.set(True)
+                    self.state = self.S2_FOLLOW_LINE
+                base = self.maneuver_request.value["speed"]
+                # Vl= Vbase(1-(k*dir))
+                self.set_targets(base * (1 - self.MERGE_TURN_RATIO * self.direction),
+                                    base * (1 + self.MERGE_TURN_RATIO * self.direction))
 
             #left and right targets should be 0 for stop
             elif self.state == self.S4_STOP_MOTOR:
