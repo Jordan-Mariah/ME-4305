@@ -129,7 +129,7 @@ class TaskCourse:
                 pass  # TODO: enter the garage.
             elif self.state == self.GARAGE_TRAVERSE:
                 pass  # TODO: traverse the garage.
-            elif self.state == self.GARAGE_EXIT:
+            elif self.state == self.GARAGE_EXIT: #all black detection should happen in taskcourse here
                 pass  # TODO: exit the garage.
             elif self.state == self.CUP_MOVE:
                 pass  # TODO: move the cup.
