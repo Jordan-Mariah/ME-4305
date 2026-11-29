@@ -60,6 +60,7 @@ class TaskManeuver:
         self.period_ms = period_ms
         # Set starting values
         self.state = self.S0_IDLE
+        self.active_request_id = -1
 
     def run(self):
         # Keep the generator alive so the scheduler can run future requests.
@@ -77,24 +78,13 @@ class TaskManeuver:
                 imu = self.sensor_data.value.get("imu")
                 self.update_requests()
 
-                if self.mode: #check for line follow
-                    #the base wheel speed (rad/s)
-                    self.state = self.S2_FOLLOW_LINE
-                #else:
-                    #set the left and right target value shares for the motor task
-                    #self.set_targets(0.0, 0.0, "idle")
-
-                elif not self.mode: #no mode set in request
+                if not self.mode: #no mode set in request
                     self.state = self.S4_STOP_MOTOR
                     self.set_targets(0.0, 0.0, "stop")#set the left and right target value shares for the motor task
 
                 #go into state based on mode
-                if self.mode == "line follow":
+                elif self.mode == "line follow":
                     self.state = self.S2_FOLLOW_LINE
-
-                #stop at all black line
-                elif self.mode == "line follow" and self.sensor_data.value["all_black"]:#if on ending all black line
-                    self.state = self.S4_STOP_MOTOR
 
                 elif self.mode == "lane change":
                     if imu is not None: #check if the imu has data
@@ -110,8 +100,8 @@ class TaskManeuver:
                         self.set_targets(0.0, 0.0, "stop")
                         self.state = self.S4_STOP_MOTOR
 
-
                 elif self.mode == "stop":
+                    #set left and right target shares for motor task
                     self.set_targets(0.0, 0.0, "stop")
                     self.state = self.S4_STOP_MOTOR
 
@@ -121,12 +111,19 @@ class TaskManeuver:
                 elif self.mode == "angle point":
                     self.state = self.S6_POINT_AT_ANGLE
 
+                else: #unknown mode
+                    self.set_targets(0.0, 0.0, "stop")
+                    self.state =self.S4_STOP_MOTOR
+
 #follow line then go back to idle
             elif self.state == self.S2_FOLLOW_LINE:
+            
                 self.update_requests()
 
-                if self.mode is not "line follow" or self.sensor_data.value["all_black"]:
-                    self.state = self.S0_IDLE
+                #acception to always returning to idle
+                if self.mode != "line follow" or self.sensor_data.value["all_black"]:
+                    self.set_targets(0.0, 0.0, "stop")
+                    self.state = self.S4_STOP_MOTOR
                     
                 if self.mode == "line follow" and not self.sensor_data.value["all_black"]:
                     line_position = self.sensor_data.value.get("line")
@@ -184,10 +181,17 @@ class TaskManeuver:
 
     def update_requests(self):
         """displacement, angle, and speed request for current course state"""
-        self.starting_displacement = self.maneuver_request.value["distance"]
-        self.starting_angle = self.maneuver_request.value["angle"]
-        self.starting_speed = self.maneuver_request.value["speed"]
-        self.mode:str = self.maneuver_request.value["mode"]
+        if ( #accept new id
+            self.maneuver_request.value["request_id"] >= 0 
+            and self.maneuver_request.value["request_id"] != self.active_request_id
+            ):
+            #update request id
+            self.active_request_id = self.maneuver_request.value["request_id"]
+            #update request values if new id
+            self.starting_displacement = self.maneuver_request.value["distance"]
+            self.starting_angle = self.maneuver_request.value["angle"]
+            self.starting_speed = self.maneuver_request.value["speed"]
+            self.mode:str = self.maneuver_request.value["mode"]
 
     #function for setting left and right targets value shares for motor task
     def set_targets(self, left, right, mode="rad/s"):
