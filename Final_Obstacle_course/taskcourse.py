@@ -55,7 +55,7 @@ class TaskCourse:
 
     #request only for begining a new maneuver like entering a new state or substate
     def request_maneuver(self, mode:str, distance:float, angle:int, speed:int):
-        """TODO: increment ID and publish request."""
+        """increment ID and publish request."""
 
         self.request_id += 1
 
@@ -89,9 +89,9 @@ class TaskCourse:
                 
             elif self.state == self.PRE_LANE:
                 # go into line follow mode, may need to tune speeds
-                self.request_maneuver("line follow", 400, NotImplemented, 6)
-                current_position = ((self.left_position_cm + self.right_position_cm)/2) - ((self.start_position_right + self.start_position_left)/2)
-                if current_position > self.maneuver_request.value["distance"]: #status controleld by taskcourse
+                self.request_maneuver("line follow", 40, NotImplemented, 6)
+                displacement = ((self.left_position_cm + self.right_position_cm)/2) - ((self.start_position_right + self.start_position_left)/2)
+                if displacement > self.maneuver_request.value["distance"]: #status controleld by taskcourse
                     self.maneuver_complete()
                     self.enter_state(self.LANE_CHANGE)
 
@@ -101,15 +101,31 @@ class TaskCourse:
                 if self.maneuver_status.value["status"] == "complete": #status controlled by taskmaneuver
                     self.enter_state(self.GARAGE_APPROACH)
 
+
             elif self.state == self.GARAGE_APPROACH:
                 self.request_maneuver("line follow", NotImplemented, NotImplemented, 6)
-                current_position = ((self.left_position_cm + self.right_position_cm)/2) - ((self.start_position_right + self.start_position_left)/2)
                 if self.sensor_data.value["white_background"] is True:
                     self.maneuver_complete()
                     self.enter_state(self.LANE_CHANGE)
 
                 
             elif self.state == self.GARAGE_ENTRY:
+
+                if self.substate == 0:
+                    #drive forward 12.5 cm
+                    displacement = ((self.left_position_cm + self.right_position_cm)/2) - ((self.start_position_right + self.start_position_left)/2)
+                    self.request_maneuver("blind drive forward", 12.5, NotImplemented, 3) #may need to tune speed or update speed midway through
+                    if displacement > self.maneuver_request.value["distance"]: #status controleld by taskcourse
+                        self.request_maneuver("stop", None, None, 0)
+                        self.substate = 1
+
+                if self.substate == 1:
+                    if self.maneuver_complete():
+                        self.substate == 2
+
+                if self.subtate == 2:
+                    self.request_maneuver("angle point", NotImplemented, -90, 2)
+
                 pass  # TODO: enter the garage.
             elif self.state == self.GARAGE_TRAVERSE:
                 pass  # TODO: traverse the garage.

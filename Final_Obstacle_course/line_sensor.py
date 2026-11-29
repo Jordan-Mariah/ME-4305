@@ -197,4 +197,5 @@ class LineSensor:
         for position, weight in zip(self.positions_mm, weights):
             weighted_position += position * weight
 
+        #estimate location of black line across the sensor array
         return weighted_position / self.total_weight
