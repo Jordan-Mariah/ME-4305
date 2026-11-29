@@ -79,8 +79,10 @@ class TaskManeuver:
                 self.update_requests()
 
                 if not self.mode: #no mode set in request
-                    self.state = self.S4_STOP_MOTOR
-                    self.set_targets(0.0, 0.0, "stop")#set the left and right target value shares for the motor task
+                    self.set_targets(0.0, 0.0, "stop")
+                    self.maneuver_status.set({
+                        "ID": self.active_request_id,
+                        "status": "imu failed"})
 
                 #go into state based on mode
                 elif self.mode == "line follow":
@@ -98,7 +100,10 @@ class TaskManeuver:
 
                     else:
                         self.set_targets(0.0, 0.0, "stop")
-                        self.state = self.S4_STOP_MOTOR
+                    self.maneuver_status.set({
+                        "ID": self.active_request_id,
+                        "status": "imu failed",
+                    })
 
                 elif self.mode == "stop":
                     #set left and right target shares for motor task
@@ -113,19 +118,26 @@ class TaskManeuver:
 
                 else: #unknown mode
                     self.set_targets(0.0, 0.0, "stop")
-                    self.state =self.S4_STOP_MOTOR
+                    self.maneuver_status.set({
+                    "ID": self.active_request_id,
+                    "status": "failed",
+                })
+
+                if self.state != self.S0_IDLE:
+                    self.maneuver_status.set({
+                        "ID": self.active_request_id,
+                        "status": "running",
+                    })
 
 #follow line then go back to idle
             elif self.state == self.S2_FOLLOW_LINE:
-            
-                self.update_requests()
 
                 #acception to always returning to idle
                 if self.mode != "line follow" or self.sensor_data.value["all_black"]:
                     self.set_targets(0.0, 0.0, "stop")
                     self.state = self.S4_STOP_MOTOR
                     
-                if self.mode == "line follow" and not self.sensor_data.value["all_black"]:
+                elif self.mode == "line follow" and not self.sensor_data.value["all_black"]:
                     line_position = self.sensor_data.value.get("line")
                     if line_position is None:
                         line_position = 0.0
@@ -135,7 +147,6 @@ class TaskManeuver:
                                      base * (1 + self.MAX_TURN_RATIO * line_position / -24))
 
             elif self.state == self.S3_MERGE_LANE:
-                self.update_requests()
                 #see if data for imu
                 
                 #lane change 
@@ -161,7 +172,6 @@ class TaskManeuver:
 
             #left and right targets should be 0 for stop
             elif self.state == self.S4_STOP_MOTOR:
-                self.update_requests()
                 self.set_targets(0.0, 0.0, "stop")
                 self.line_follow_flag.set(False)
                 self.lane_change_flag.set(False)
@@ -169,12 +179,10 @@ class TaskManeuver:
 
             # Roll forward at set speed. Read encoders to keep orientation constant.
             elif self.state == self.S5_BLIND_DRIVE:
-                self.update_requests()
                 pass
 
             # Control motors to do an on-the-spot rotation to point ROMI at a given angle. 
             elif self.state == self.S6_POINT_AT_ANGLE:
-                self.update_requests()
                 pass
 
             yield self.state
@@ -192,6 +200,9 @@ class TaskManeuver:
             self.starting_angle = self.maneuver_request.value["angle"]
             self.starting_speed = self.maneuver_request.value["speed"]
             self.mode:str = self.maneuver_request.value["mode"]
+            return True
+        return False
+
 
     #function for setting left and right targets value shares for motor task
     def set_targets(self, left, right, mode="rad/s"):
