@@ -75,7 +75,10 @@ class TaskManeuver:
                 continue
 
             if self.state == self.S0_IDLE:
-                if self.line_follow_flag.value: #check for line follow
+
+                self.update_requests()
+
+                if self.mode: #check for line follow
                     #the base wheel speed (rad/s)
                     self.active_setpoint = float(self.next_effort.value)
                     self.state = self.S2_FOLLOW_LINE
@@ -83,41 +86,46 @@ class TaskManeuver:
                     #set the left and right target value shares for the motor task
                     #self.set_targets(0.0, 0.0, "idle")
 
-                self.request_distance = self.maneuver_request.value["distance"]
-                self.request_angle = self.maneuver_request.value["angle"]
-                self.request_speed = self.maneuver_request.value["speed"]
-
-                self.mode = self.maneuver_request.value["mode"]
+                elif not self.mode: #no mode set in request
+                    self.state = self.S4_STOP_MOTOR
+                    self.set_targets(0.0, 0.0, "stop")#set the left and right target value shares for the motor task
 
                 #go into state based on mode
                 if self.mode == "line follow":
                     self.state = self.S2_FOLLOW_LINE
-                elif self.mode == "lane change":
-                    self.state = self.S3_MERGE_LANE
-                elif self.mode == "stop":
-                    self.state = self.S4_STOP_MOTOR
-                elif self.mode == "blind drive":
-                    self.state = self.S5_BLIND_DRIVE
-                elif self.mode == "angle point":
-                    self.state = self.S6_POINT_AT_ANGLE
 
-            elif self.state == self.S2_FOLLOW_LINE:
-                if not self.line_follow_flag.value:
+                #stop at all black line
+                elif self.mode == "line follow" and self.sensor_data.value["all_black"]:#if on ending all black line
                     self.state = self.S4_STOP_MOTOR
-                    self.set_targets(0.0, 0.0, "stop")#set the left and right target value shares for the motor task
-                elif self.following_target.value and self.sensor_data.value["all_black"]:#if on ending line
-                    self.state = self.S4_STOP_MOTOR
-                    self.set_targets(0.0, 0.0, "stop")#set the left and right target value shares for the motor task
-                elif self.lane_change_flag.value:
-                    imu = self.sensor_data.value.get("imu")
+
+                elif self.mode == "lane change":
                     if imu is not None: #check if the imu has data
                         self.theta_ref = imu[0] #yaw angle
-                        self.direction = 1 if self.lane_change_dir.value == "left" else -1
+                        #self.direction = 1 if self.lane_change_dir.value == "left" else -1 (just chang right)
+                        self.direction = -1
                         self.displacement = 0.0
                         self.passed_center = False #for start of lane change
                         self.last_position = (self.left_position_cm.value + self.right_position_cm.value) / 2
-                        self.state = self.S3_MERGE_LANE
-                else:
+                    self.state = self.S3_MERGE_LANE
+
+                elif self.mode == "stop":
+                    self.set_targets(0.0, 0.0, "stop")
+                    self.state = self.S4_STOP_MOTOR
+
+                elif self.mode == "blind drive":
+                    self.state = self.S5_BLIND_DRIVE
+
+                elif self.mode == "angle point":
+                    self.state = self.S6_POINT_AT_ANGLE
+
+#follow line then go back to idle
+            elif self.state == self.S2_FOLLOW_LINE:
+                self.update_requests()
+
+                if self.mode is not "line follow" or self.sensor_data.value["all_black"]:
+                    self.state = self.S0_IDLE
+                    
+                if self.mode == "line follow" and not self.sensor_data.value["all_black"]:
                     line_position = self.sensor_data.value.get("line")
                     if line_position is None:
                         line_position = 0.0
@@ -127,6 +135,7 @@ class TaskManeuver:
                                      base * (1 + self.MAX_TURN_RATIO * line_position / -24))
 
             elif self.state == self.S3_MERGE_LANE:
+                self.update_requests()
                 imu = self.sensor_data.value.get("imu")
                 #see if data for imu
                 if not self.line_follow_flag.value or imu is None:
@@ -147,7 +156,7 @@ class TaskManeuver:
                     self.last_position = position
                     #if passed half way then reverse curve
                     if abs(self.displacement) >= self.LANE_DISTANCE / 2 and not self.passed_center:
-                        self.direction *= -1
+                        self.direction *= -1 #to the right
                         self.passed_center = True
                     #go back to line following once yaw angle is near zero
                     if abs(theta) <= 10 and self.passed_center:
@@ -161,6 +170,7 @@ class TaskManeuver:
 
             #left and right targets should be 0 for stop
             elif self.state == self.S4_STOP_MOTOR:
+                self.update_requests()
                 self.set_targets(0.0, 0.0, "stop")
                 self.line_follow_flag.set(False)
                 self.lane_change_flag.set(False)
@@ -168,13 +178,22 @@ class TaskManeuver:
 
             # Roll forward at set speed. Read encoders to keep orientation constant.
             elif self.state == self.S5_BLIND_DRIVE:
+                self.update_requests()
                 pass
 
             # Control motors to do an on-the-spot rotation to point ROMI at a given angle. 
             elif self.state == self.S6_POINT_AT_ANGLE:
+                self.update_requests()
                 pass
 
             yield self.state
+
+    def update_requests(self):
+        """displacement, angle, and speed request for current course state"""
+        self.starting_displacement = self.maneuver_request.value["distance"]
+        self.starting_angle = self.maneuver_request.value["angle"]
+        self.starting_speed = self.maneuver_request.value["speed"]
+        self.mode:str = self.maneuver_request.value["mode"]
 
     #function for setting left and right targets value shares for motor task
     def set_targets(self, left, right, mode="rad/s"):
