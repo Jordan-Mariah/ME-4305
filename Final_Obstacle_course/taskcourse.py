@@ -38,11 +38,11 @@ class TaskCourse:
         # TODO: entry time, encoder origins, heading origin, accumulated yaw.
 
     def enter_state(self, state):
-        """TODO: capture references and send one request on state entry."""
-        self.start_position_right = self.right_position_cm.value
+        """get starting position starting heading, and start time, set the state and reset substate"""
+        self.start_position_right = self.right_position_cm.value #position at the start of the state
         self.start_position_left = self.left_position_cm.value #starting positions so that we can get displacement
 
-        if self.sensor_data.value != None:
+        if self.sensor_data.value["imu"] != None and self.sensor_data.value["imu"] != None:
             self.start_heading = self.sensor_data.value["imu"][0]
 
         else:
@@ -53,10 +53,13 @@ class TaskCourse:
         self.state = state
         self.substate = 0
 
-    def request_maneuver(self, mode, distance, angle, speed):
+    #request only for begining a new maneuver like entering a new state or substate
+    def request_maneuver(self, mode:str, distance:float, angle:int, speed:int):
         """TODO: increment ID and publish request."""
 
-        self.maneuver_request.value["request_id"] += 1
+        self.request_id += 1
+
+        self.maneuver_request.value["request_id"] = self.request_id
         self.maneuver_request.value["mode"] = mode
         self.maneuver_request.value["distance"] = distance
         self.maneuver_request.value["angle"] = angle
@@ -64,15 +67,35 @@ class TaskCourse:
 
 
     def maneuver_complete(self):
-        """TODO: require matching request ID ompleted status."""
-        raise NotImplementedError("Implement completion checks")
+        """require matching request ID ompleted status."""
+        return(
+            self.self.request_id >= 0
+            and self.maneuver_status.value["ID"] == self.maneuver_request.value["request_id"] 
+            and self.maneuver_status.value ["status"] == "complete"
+        )
 
     def run(self):
         while True:
             if self.state == self.IDLE:
-                pass  # TODO: wait for a new start event.
+                if self.start_event == True:
+                    if (
+                        self.sensor_data.value["line"] is not None
+                        and self.sensor_data.value["line_detected"] is not None
+                        and self.sensor_data.value["imu"] is not None
+                    ):
+                        self.enter_state(self.PRE_LANE)
+                        self.start_event = False
+
+                
             elif self.state == self.PRE_LANE:
-                pass  # TODO: follow the line to the lane-change section.
+
+                # go into line follow mode, may need to tune speeds
+                self.request_maneuver("line follow",400, NotImplemented, 6)
+                current_position = ((self.left_position_cm + self.right_position_cm)/2) - ((self.start_position_right + self.start_position_left)/2)
+                if current_position > self.maneuver_request.value["distance"]:
+                    self.enter_state("lane change")
+
+
             elif self.state == self.LANE_CHANGE:
                 pass  # TODO: perform the lane change.
             elif self.state == self.GARAGE_APPROACH:
