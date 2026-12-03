@@ -33,7 +33,7 @@ class TaskUser:
     LINE_READY = "Ready for next test"
 
 
-    def __init__(self, left_test_flag: Share, right_test_flag: Share, left_data: Share, right_data: Share, next_effort: Share, line_follow_flag: Share, lane_change_flag: Share, lane_change_dir: Share, imu_flag: Share, following_target: Share, serial: USB_VCP, next_kp=None, motor_period_ms=100, ui_period_ms=0, battery_voltage=None, sensor_flag=None, motor_test=None):
+    def __init__(self, left_test_flag: Share, right_test_flag: Share, left_data: Share, right_data: Share, next_effort: Share, line_follow_flag: Share, lane_change_flag: Share, lane_change_dir: Share, start_event: Share, imu_flag: Share, following_target: Share, serial: USB_VCP, next_kp=None, motor_period_ms=100, ui_period_ms=0, battery_voltage=None, sensor_flag=None, motor_test=None):
 
         #initialize at the begining of the task
         # initialize all of the data as finite objects in task user
@@ -42,6 +42,7 @@ class TaskUser:
         self.line_follow_flag = line_follow_flag
         self.lane_change_flag = lane_change_flag
         self.lane_change_dir = lane_change_dir
+        self.start_flag = start_event
         #added this sensor flag 
         self.sensor_flag = sensor_flag
         self.imu_flag = imu_flag
@@ -280,6 +281,11 @@ class TaskUser:
                         self.state = self.S0_AWAIT_COMMAND
                     else:
                         self.state = self.S0_AWAIT_COMMAND
+
+
+                #c for starting course through serial
+                elif low_char == "c":
+                    self.start_flag.set(True)
 
                 self.new_char = ""
 

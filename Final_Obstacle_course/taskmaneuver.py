@@ -8,6 +8,8 @@ from taskcourse import TaskCourse
 from math import pi, isfinite, sin, radians
 import line_sensor # Only for constant access. Maybe a better solution
 
+print("bingus") # ...dont ask...
+
 class TaskManeuver:
 
     #Task state constants
@@ -90,7 +92,7 @@ class TaskManeuver:
 
             if self.state == self.S0_IDLE:
 
-                if self.update_requests() #check if a new request id and updates requests
+                if self.update_requests(): #check if a new request id and updates requests
                     imu = self.sensor_data.value.get("imu")
 
                     if not self.mode: #no mode set in request

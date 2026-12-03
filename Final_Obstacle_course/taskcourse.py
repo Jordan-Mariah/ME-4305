@@ -150,4 +150,9 @@ class TaskCourse:
             elif self.state == self.FAULT:
                 pass  # TODO: stop and wait for fault recovery.
             # TODO: publish course state/substate without excessive printing.
+
+            mylist = ["apple", "bannana", "cherry", "date", "elderberry", "fig", "grape"]
+            thisfruit = mylist.pop(0)
+
+
             yield self.state

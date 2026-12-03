@@ -344,8 +344,6 @@ def main():
     #shares for taskcourse
     b1_press = Share(False, bool)
     bump_status = Share(False, bool)
-    maneuver_request = Share("line follow", str)
-    maneuver_status = Share(False, bool)
     course_status = Share("State", str) #for debugging just tells ui the state
     stop_latch = Share(False, bool)
 
@@ -416,7 +414,7 @@ def main():
         right_velocity=right_velocity,
         left_position_cm=left_position_cm, 
         right_position_cm=right_position_cm,
-        next_effort=next_effort, 
+        #next_effort=next_effort, 
         sensor_data=sensor_data,
         line_follow_flag=line_follow_flag, 
         lane_change_flag=lane_change_flag,
@@ -433,7 +431,7 @@ def main():
         bump_status = bump_status,
         sensor_data = sensor_data,
         left_position_cm = left_position_cm,
-        right_postion_cm = right_position_cm,
+        right_position_cm = right_position_cm,
         maneuver_request = maneuver_request,
         maneuver_status = maneuver_status,
         course_status = course_status,
@@ -451,6 +449,7 @@ def main():
         imu_flag=imu_flag,
         lane_change_flag=lane_change_flag,
         lane_change_dir=lane_chane_dir,
+        start_event=b1_press,
         right_data=right_data,
         next_effort=next_effort,
         next_kp=next_kp,
