@@ -149,7 +149,7 @@ class TaskManeuver:
                             "status": "running",
                         })
 
-#follow line then go back to idle
+            #follow line then go back to idle
             elif self.state == self.S2_FOLLOW_LINE:
                     line_position = self.sensor_data.value.get("line")
                     if line_position is None:

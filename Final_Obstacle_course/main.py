@@ -450,6 +450,7 @@ def main():
         lane_change_flag=lane_change_flag,
         lane_change_dir=lane_chane_dir,
         start_event=b1_press,
+        maneuver_request=maneuver_request,
         right_data=right_data,
         next_effort=next_effort,
         next_kp=next_kp,

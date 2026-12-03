@@ -33,7 +33,7 @@ class TaskUser:
     LINE_READY = "Ready for next test"
 
 
-    def __init__(self, left_test_flag: Share, right_test_flag: Share, left_data: Share, right_data: Share, next_effort: Share, line_follow_flag: Share, lane_change_flag: Share, lane_change_dir: Share, start_event: Share, imu_flag: Share, following_target: Share, serial: USB_VCP, next_kp=None, motor_period_ms=100, ui_period_ms=0, battery_voltage=None, sensor_flag=None, motor_test=None):
+    def __init__(self, left_test_flag: Share, right_test_flag: Share, left_data: Share, right_data: Share, next_effort: Share, line_follow_flag: Share, lane_change_flag: Share, lane_change_dir: Share, start_event: Share, maneuver_request: Share, imu_flag: Share, following_target: Share, serial: USB_VCP, next_kp=None, motor_period_ms=100, ui_period_ms=0, battery_voltage=None, sensor_flag=None, motor_test=None):
 
         #initialize at the begining of the task
         # initialize all of the data as finite objects in task user
@@ -43,6 +43,7 @@ class TaskUser:
         self.lane_change_flag = lane_change_flag
         self.lane_change_dir = lane_change_dir
         self.start_flag = start_event
+        self.manuever_request = maneuver_request
         #added this sensor flag 
         self.sensor_flag = sensor_flag
         self.imu_flag = imu_flag
@@ -93,6 +94,7 @@ class TaskUser:
         print("| ME 4305 Romi Tuning Interface Help Menu                                      |")
         print("+-----+------------------------------------------------------------------------+")
         print("| h/H | Print help menu                                                        |")
+        print("| c/C | Start course sequence                                                  |")
         print("| v/V | Enter velocity setpoint rad/s                                          |")
         print("| p/P | Enter proportional gain  in V/(rad/s)                                  |")
         print("| b/B | Both-wheel forward test; record left motor                             |")
@@ -113,38 +115,6 @@ class TaskUser:
                     or self.left_data.value["count"] or self.right_data.value["count"] or self.current_test)
 
     #returns true if test running, requested, or sending data and otherwise false
-    def request_motor_test(self, selected):
-        if self.test_busy():
-            self.serial.write(b"Motor test busy\r\n")
-            # Wait for the recorder to add another sample.
-            return
-        speed = float(self.next_effort.value)
-        kp = float(self.next_kp.value if self.next_kp is not None else 0.001)
-        if self.motor_test is None:
-            self.serial.write(b"Test rejected: coordinator unavailable\r\n")
-            return
-        try:
-            accepted = self.motor_test["motors"][0].start_test(selected, speed, kp)
-        except ValueError:
-            self.serial.write(b"Test rejected: positive finite speed required\r\n")
-            return
-        if not accepted:
-            self.serial.write(b"Motor test busy\r\n")
-            return
-        #clear request for line sensing
-        self.line_follow_flag.set(False)
-        self.lane_change_flag.set(False)
-        #start the line following here
-        #all following flags true
-        self.following_target.set(False)
-        self.imu_flag.set(False)
-        if self.sensor_flag is not None:
-            self.sensor_flag.set(False)
-        self.run_setpoint = speed
-        self.run_kp = kp
-        self.current_test = selected
-        self.export_index = 0
-        self.export_phase = "header"
 
     def run(self):
         self.print_help()
@@ -176,7 +146,8 @@ class TaskUser:
                         self.export_phase = "header"
                 #send part of selected data
                 if self.current_test:
-                    self.transmit_sample()
+                    #self.transmit_sample()
+                    pass
 
             elif self.state == self.S1_PROCESS_COMMAND:
 
@@ -222,10 +193,11 @@ class TaskUser:
                         self.state = self.S0_AWAIT_COMMAND
                         yield self.state
                         continue
-                    self.following_target.set(False)
-                    self.sensor_flag.set(True)
-                    self.imu_flag.set(True)
-                    self.line_follow_flag.set(True)
+                    self.manuever_request.value["request_id"] = 101
+                    self.manuever_request.value["distance"] = -1
+                    self.manuever_request.value["angle"] = -1
+                    self.manuever_request.value["speed"] = self.run_setpoint
+                    self.manuever_request.value["mode"] = "line"
                     self.state = self.S0_AWAIT_COMMAND
 
 
@@ -235,7 +207,7 @@ class TaskUser:
                     self.state = self.S0_AWAIT_COMMAND
 
                 elif low_char in ("b", "l", "r"):
-                    self.request_motor_test("right" if low_char == "r" else "left")
+                    #self.request_motor_test("right" if low_char == "r" else "left")
                     self.state = self.S0_AWAIT_COMMAND
 
                 elif low_char in ("v", "p"):
@@ -372,93 +344,3 @@ class TaskUser:
 
                 
             yield self.state
-
-    def transmit_sample(self):
-
-
-        #set data and flag based on motor side
-        data = self.left_data.value if self.current_test == "left" else self.right_data.value
-        test_flag = self.left_test_flag if self.current_test == "left" else self.right_test_flag
-
-        if not self.pending_output:
-            if self.export_phase == "header":
-                line = (
-                    "Begin data: motor={},mode={},setpoint_rad_s={},"
-                    "kp={},motor_period_ms={},battery_voltage_V={},"
-                    "feedback={},ki={},kd={},feedforward=disabled,"
-                    "observer_period_ms={},voltage_min_V={},voltage_max_V={},"
-                    "velocity_filter=none,velocity_window=encoder_update_interval,"
-                    "duration_ms={},integral_convention={}"
-                ).format(
-                    self.current_test,
-                    "discrete_pi" if isinstance(self.motor_test["motors"][0].pid, DiscretePI) else "original",
-                    self.run_setpoint,
-                    self.run_kp,
-                    self.motor_period_ms,
-                    self.battery_voltage,
-                    self.motor_test["motors"][0].velocity_feedback,
-                    self.motor_test["motors"][0].pid.ki,
-                    self.motor_test["motors"][0].pid.kd,
-                    self.motor_test["motors"][0].period_ms,
-                    -self.battery_voltage,
-                    self.battery_voltage,
-                    self.motor_test["motors"][0].test_duration_us // 1000,
-                    "per_sample" if isinstance(self.motor_test["motors"][0].pid, DiscretePI) else "time_weighted_seconds",
-                )
-                self.export_phase = "columns"
-
-            elif self.export_phase == "columns":
-                line = self.LINE_COLUMNS
-                self.export_phase = "rows"
-
-            elif self.export_phase == "rows":
-                if self.export_index < data["count"]:
-                    i = self.export_index
-                    time_us = data["time_us"][i]
-
-                    if time_us == 4294967295:
-
-                        # Consume the end marker, but don't send it as a data row.
-                        self.export_index += 1
-                        line = "End of data: " + data.get("status", "unknown")
-                        # The recorder stopped and there are no more buffered samples.
-                        self.export_phase = "finished"
-                    else:
-                        line = "{},{},{},{},{}".format(
-                            time_us,
-                            data["setpoint_rad_s"][i],
-                            data["velocity_rad_s"][i],
-                            data["estimated_velocity_rad_s"][i],
-                            data["voltage_V"][i],
-                        )
-                        self.export_index += 1
-
-                elif test_flag.value or data.get("status") == "running":
-
-                    return
-
-                else:
-
-                    line = "End of data: " + data.get("status", "unknown")
-                    self.export_phase = "finished"
-
-            elif self.export_phase == "finished":
-                data["count"] = 0
-                self.export_index = 0
-                line = self.LINE_READY
-                self.export_phase = "released"
-
-            else:
-                data["count"] = 0
-                self.export_index = 0
-                return
-
-            self.pending_output = (line + "\r\n").encode()
-
-        sent = self.serial.write(self.pending_output[:128])
-        if sent:
-            self.pending_output = self.pending_output[sent:]
-        if not self.pending_output and self.export_phase == "released":
-            #clear current test once tramit done
-            self.current_test = ""
-            self.export_phase = "header"
