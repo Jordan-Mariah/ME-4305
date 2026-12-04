@@ -128,11 +128,9 @@ class TaskManeuver:
                         #set left and right target shares for motor task
                         self.state = self.S4_STOP_MOTOR
 
-                    elif self.mode == "blind drive forward":
-                        self.state = self.S5_BLIND_DRIVE_F
+                    elif self.mode == "blind drive":
+                        self.state = self.S5_BLIND_DRIVE
 
-                    elif self.mode == "blind drive reverse":
-                        self.state = self.S6_BLIND_DRIVE_R
 
                     elif self.mode == "angle point":
                         self.state = self.S7_POINT_AT_ANGLE
@@ -211,7 +209,7 @@ class TaskManeuver:
 
             # Roll forward at set speed. Read encoders to keep orientation constant.
             elif self.state == self.S5_BLIND_DRIVE:
-                    self.set_targets(self.starting_speed, self.starting_omega, "rad/s")
+                    self.set_targets_rot(self.starting_speed, self.starting_omega, "rad/s")
 
                 
             # Control motors to do an on-the-spot rotation to point ROMI at a given angle. 

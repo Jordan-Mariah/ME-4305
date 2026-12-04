@@ -33,13 +33,14 @@ class TaskCourse:
         self.sensor_data = sensor_data
         self.left_position_cm = left_position_cm
         self.right_position_cm = right_position_cm
-        self.maneuver_request = maneuver_request
+        self.maneuver_request: ManeuverRequest = maneuver_request.value
         self.maneuver_status = maneuver_status
         self.course_status = course_status
         self.stop_latch = stop_latch
         self.state = self.IDLE
         self.substate = 0
         self.request_id = 0
+        self.first_run: bool = True
         # TODO: entry time, encoder origins, heading origin, accumulated yaw.
 
     def enter_state(self, state):
@@ -55,6 +56,7 @@ class TaskCourse:
 
         self.start_time = time.ticks_us()
 
+        self.first_run = True
         self.state = state
         self.substate = 0
 
@@ -64,19 +66,19 @@ class TaskCourse:
 
         self.request_id += 1
 
-        self.maneuver_request.value["request_id"] = self.request_id
-        self.maneuver_request.value["mode"] = mode
-        self.maneuver_request.value["distance"] = distance
-        self.maneuver_request.value["angle"] = angle
-        self.maneuver_request.value["speed"] = speed
+        self.maneuver_request["request_id"] = self.request_id
+        self.maneuver_request["mode"] = mode
+        self.maneuver_request["distance"] = distance
+        self.maneuver_request["angle"] = angle
+        self.maneuver_request["speed"] = speed
 
 
     def maneuver_complete(self):
         """require matching request ID ompleted status."""
         return(
             self.self.request_id >= 0
-            and self.maneuver_status.value["ID"] == self.maneuver_request.value["request_id"] 
-            and self.maneuver_status.value ["status"] == "complete"
+            and self.maneuver_status["ID"] == self.maneuver_request["request_id"] 
+            and self.maneuver_status["status"] == "complete"
         )
 
     def run(self):
@@ -90,8 +92,27 @@ class TaskCourse:
                         self.enter_state(self.TEST)
                         self.start_event.value = False
 
+            # ----Begin testing loop----
             elif self.state == self.TEST:
-                print("bingus")
+                # Run only at the start of this state
+                if self.first_run:
+                    print("bingus is here")
+                    self.maneuver_request["mode"] = "blind drive"
+                    self.maneuver_request["speed"] = 4
+                    self.maneuver_request["omega"] = 0
+                    self.maneuver_request["distance"] = -1
+                    self.maneuver_request["request_id"] = 301
+
+                    # Always set first run to false after this section
+                    self.first_run = False
+
+                # Core state logic
+
+                # State exit condition
+                if False:
+                    print("bingus out!")
+                    self.enter_state(self.IDLE)
+
                 
             elif self.state == self.PRE_LANE:
                 # go into line follow mode, may need to tune speeds

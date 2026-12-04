@@ -6,4 +6,4 @@ class ManeuverRequest(TypedDict):
     angle: float
     omega: float
     speed: float
-    mode: Literal["line follow", "stop", "lane change", "blind drive forward", "blind drive reverse", "angle point"]
+    mode: Literal["line follow", "stop", "lane change", "blind drive", "angle point"]
