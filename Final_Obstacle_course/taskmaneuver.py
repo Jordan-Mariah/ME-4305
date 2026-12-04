@@ -33,6 +33,9 @@ class TaskManeuver:
     HEADING_KP: float = 0.1 #this is a complete guess rn (TUNE)
     LANE_DISTANCE: float = 20.0
 
+    WHEEL_RADIUS = 3.5 #cm
+    TRACK_WIDTH = 7.0 #cm
+
 
     '''1) determining whethere motor driver side is left or right 
     2) Store side as a string on object 
@@ -268,6 +271,7 @@ class TaskManeuver:
             self.starting_displacement = self.maneuver_request.value["distance"]
             self.starting_angle = self.maneuver_request.value["angle"]
             self.starting_speed = self.maneuver_request.value["speed"]
+            self.starting_omega = self.maneuver_request.value["omega"]
             self.mode:str = self.maneuver_request.value["mode"]
             return True
         return False
@@ -279,3 +283,17 @@ class TaskManeuver:
         self.right_target.set(float(right))
         self.left_mode.set(mode)
         self.right_mode.set(mode)
+
+
+    def set_targets_rot(self, speed, omega, mode="rad/s"):
+        # Convert speed to cm/s for rotation calculation
+        speed_cm = speed * self.WHEEL_RADIUS
+        
+        left_target_cm = speed_cm - (omega * self.TRACK_WIDTH)
+        right_target_cm = speed_cm + (omega * self.TRACK_WIDTH)
+
+        # Convert back to rad/s to ensure new set_target behavior is same as old
+        left_target_rad = left_target_cm / self.WHEEL_RADIUS
+        right_target_rad = right_target_cm / self.WHEEL_RADIUS
+
+        self.set_targets(left_target_rad, right_target_rad, mode)

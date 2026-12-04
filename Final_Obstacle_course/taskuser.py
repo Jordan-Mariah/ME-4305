@@ -196,8 +196,8 @@ class TaskUser:
                     self.manuever_request.value["request_id"] = 101
                     self.manuever_request.value["distance"] = -1
                     self.manuever_request.value["angle"] = -1
-                    self.manuever_request.value["speed"] = self.run_setpoint
-                    self.manuever_request.value["mode"] = "line"
+                    self.manuever_request.value["speed"] = self.next_effort.value
+                    self.manuever_request.value["mode"] = "line follow"
                     self.state = self.S0_AWAIT_COMMAND
 
 

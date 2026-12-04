@@ -323,10 +323,11 @@ def main():
     #TaskCousre sensds a command and TaskManeuver send progress back
     maneuver_request.value["request_id"] = -1
     maneuver_request.value["mode"] = None
-    maneuver_request.value["distance"] = None
-    maneuver_request.value["angle"] = None
     maneuver_request.value["speed"] = None
-
+    maneuver_request.value["distance"] = None
+    maneuver_request.value["omega"] = None
+    maneuver_request.value["angle"] = None
+    
     maneuver_status.value["ID"] = -1
     maneuver_status.value["status"] = None #running complete or failed
 
