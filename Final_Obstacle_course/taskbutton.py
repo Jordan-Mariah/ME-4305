@@ -1,4 +1,6 @@
-"""Skeletal blue-button input pins still need to add in main"""
+"""Debounce a button and increment a shared counter once per press."""
+
+from time import ticks_ms, ticks_diff
 
 
 class TaskButton:
@@ -7,19 +9,35 @@ class TaskButton:
 
     def __init__(self, pin, start_event, active_level, debounce_ms=20):
         self.pin = pin
-        self.start_event = start_event  # Suggested Share(int): press counter.
+        self.start_event = start_event  # Share(0, int): press counter.
         self.active_level = active_level
         self.debounce_ms = debounce_ms
         self.state = self.POLL
-        # TODO: stable level, candidate level, candidate start time.
-        # TODO: define startup behavior if button is already held.
+
+        # dont use button at startup uneless released and pulled again
+        self.stable_level = self.pin.value()
+        self.candidate_level = self.stable_level
+        self.candidate_start = ticks_ms()
 
     def run(self):
+        """Schedule frequently (for example, every 5 ms); never block."""
         while True:
+            level = self.pin.value() #0 or 1
+            now = ticks_ms()
             if self.state == self.POLL:
-                pass  # TODO: read pin; start debounce when level changes.
+                if level != self.stable_level:
+                    self.candidate_level = level #save candidate reading
+                    self.candidate_start = now #save candidate appearance time
+                    self.state = self.DEBOUNCE
             elif self.state == self.DEBOUNCE:
-                pass  # TODO: accept stable change after debounce_ms.
-                # Increment press counter only on a new accept
-                # A held button must not produce repeated start events.
+                if level != self.candidate_level: #if the level changed durring debounce
+                    #update candiate
+                    self.candidate_level = level
+                    self.candidate_start = now #restart the timer
+                elif ticks_diff(now, self.candidate_start) >= self.debounce_ms: #has it stayed steady long enough
+                    if self.candidate_level != self.stable_level:#return input to origonal level if stil bouncing 
+                        self.stable_level = self.candidate_level
+                        if self.stable_level == self.active_level:#incriment if the button is pressed and consistent
+                            self.start_event.value += 1
+                    self.state = self.POLL
             yield self.state
