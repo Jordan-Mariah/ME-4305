@@ -18,8 +18,7 @@ class TaskManeuver:
     S2_FOLLOW_LINE = 2
     S3_MERGE_LANE = 3
     S4_STOP_MOTOR = 4
-    S5_BLIND_DRIVE_F = 5
-    S6_BLIND_DRIVE_R = 6
+    S5_BLIND_DRIVE = 5
     S7_POINT_AT_ANGLE = 7
 
     # Other task constants

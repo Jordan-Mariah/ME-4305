@@ -2,6 +2,7 @@
 import time
 from time import ticks_diff, ticks_add
 from maneuver_request import ManeuverRequest
+from tshare import Share
 
 class TaskCourse:
     IDLE = 0
@@ -21,10 +22,13 @@ class TaskCourse:
     FINISHED = 14
     FAULT = 15
 
-    def __init__(self, start_event, bump_status, sensor_data,
+    TEST = 69
+
+    def __init__(self, start_event: Share, selected_track, bump_status, sensor_data,
                  left_position_cm, right_position_cm,
                  maneuver_request, maneuver_status, course_status, stop_latch):
         self.start_event = start_event
+        self.selected_track = selected_track
         self.bump_status = bump_status
         self.sensor_data = sensor_data
         self.left_position_cm = left_position_cm
@@ -78,15 +82,16 @@ class TaskCourse:
     def run(self):
         while True:
             if self.state == self.IDLE:
-                if self.start_event == True:
-                    if (
-                        self.sensor_data.value["line"] is not None
-                        and self.sensor_data.value["line_detected"] is not None
-                        and self.sensor_data.value["imu"] is not None
-                    ):
+                if self.start_event.value == True:
+                    if self.selected_track.value == "course":
                         self.enter_state(self.PRE_LANE)
-                        self.start_event = False
+                        self.start_event.value = False
+                    elif self.selected_track.value == "test":
+                        self.enter_state(self.TEST)
+                        self.start_event.value = False
 
+            elif self.state == self.TEST:
+                print("bingus")
                 
             elif self.state == self.PRE_LANE:
                 # go into line follow mode, may need to tune speeds
@@ -151,9 +156,6 @@ class TaskCourse:
             elif self.state == self.FAULT:
                 pass  # TODO: stop and wait for fault recovery.
             # TODO: publish course state/substate without excessive printing.
-
-            mylist = ["apple", "bannana", "cherry", "date", "elderberry", "fig", "grape"]
-            thisfruit = mylist.pop(0)
 
 
             yield self.state

@@ -347,6 +347,7 @@ def main():
     bump_status = Share(False, bool)
     course_status = Share("State", str) #for debugging just tells ui the state
     stop_latch = Share(False, bool)
+    selected_track = Share("course", str)
 
     #Create tasks
     left_motor = TaskMotor(
@@ -429,6 +430,7 @@ def main():
 
     task_course = TaskCourse(
         start_event = b1_press,
+        selected_track=selected_track,
         bump_status = bump_status,
         sensor_data = sensor_data,
         left_position_cm = left_position_cm,
@@ -451,6 +453,7 @@ def main():
         lane_change_flag=lane_change_flag,
         lane_change_dir=lane_chane_dir,
         start_event=b1_press,
+        selected_track=selected_track,
         maneuver_request=maneuver_request,
         right_data=right_data,
         next_effort=next_effort,
@@ -542,6 +545,16 @@ def main():
             priority = 0,
             profile = True,
             period = SENSOR_PERIOD_MS
+        )
+    )
+
+    cotask.task_list.append(
+        cotask.Task(
+            task_course.run(),
+            name = "IMU Reader",
+            priority = 1,
+            profile = True,
+            period = MANEUV_PERIOD_MS
         )
     )
 

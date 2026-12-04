@@ -34,7 +34,7 @@ class TaskUser:
     LINE_READY = "Ready for next test"
 
 
-    def __init__(self, left_test_flag: Share, right_test_flag: Share, left_data: Share, right_data: Share, next_effort: Share, line_follow_flag: Share, lane_change_flag: Share, lane_change_dir: Share, start_event: Share, maneuver_request: Share, imu_flag: Share, following_target: Share, serial: USB_VCP, next_kp=None, motor_period_ms=100, ui_period_ms=0, battery_voltage=None, sensor_flag=None, motor_test=None):
+    def __init__(self, left_test_flag: Share, right_test_flag: Share, left_data: Share, right_data: Share, next_effort: Share, line_follow_flag: Share, lane_change_flag: Share, lane_change_dir: Share, start_event: Share, selected_track: Share, maneuver_request: Share, imu_flag: Share, following_target: Share, serial: USB_VCP, next_kp=None, motor_period_ms=100, ui_period_ms=0, battery_voltage=None, sensor_flag=None, motor_test=None):
 
         #initialize at the begining of the task
         # initialize all of the data as finite objects in task user
@@ -44,6 +44,7 @@ class TaskUser:
         self.lane_change_flag = lane_change_flag
         self.lane_change_dir = lane_change_dir
         self.start_flag = start_event
+        self.selected_track = selected_track
         self.manuever_request: ManeuverRequest = maneuver_request.value
         #added this sensor flag 
         self.sensor_flag = sensor_flag
@@ -96,15 +97,11 @@ class TaskUser:
         print("+-----+------------------------------------------------------------------------+")
         print("| h/H | Print help menu                                                        |")
         print("| c/C | Start course sequence                                                  |")
+        print("| t/T | Start test sequence                                                    |")
         print("| v/V | Enter velocity setpoint rad/s                                          |")
         print("| p/P | Enter proportional gain  in V/(rad/s)                                  |")
-        print("| b/B | Both-wheel forward test; record left motor                             |")
-        print("| l/L | Both-wheel forward test; record left motor                             |")
-        print("| r/R | Both-wheel forward test; record right motor                            |")
         print("| w/W | Start line following                                                   |")
         print("| s/S | Stop line following                                                    |")
-        print("| d/D | Merge right                                                            |")
-        print("| a/A | Merge left                                                             |")
         print("| e/E | Exit interface                                                         |")
         print("+-----+------------------------------------------------------------------------+")
         print("Validation: signed decimal velocity +/-1000 rad/s; Kp 0.1000; max 24 characters.")
@@ -183,9 +180,6 @@ class TaskUser:
                     self.print_help()
                     self.state = self.S0_AWAIT_COMMAND
 
-                elif low_char in ("b", "l", "r"):
-                    #self.request_motor_test("right" if low_char == "r" else "left")
-                    self.state = self.S0_AWAIT_COMMAND
 
                 elif low_char in ("v", "p"):
 
@@ -205,34 +199,17 @@ class TaskUser:
                         self.state = self.S2_AWAIT_DIGIT_INPUT
 
 
-                #d for the implimentation of awsd
-                elif low_char == "d":
-                    if self.line_follow_flag.value:
-                        self.imu_flag.set(True)
-                        self.manuever_request["request_id"] = 103
-                        self.manuever_request["speed"] = self.next_effort.value
-                        self.state = self.S0_AWAIT_COMMAND
-                    else:
-                        self.state = self.S0_AWAIT_COMMAND
-
-
-                #a for the implimentation of awsd
-                elif low_char == "a":
-                    if self.line_follow_flag.value:
-                        self.lane_change_flag.set(True)
-                        self.imu_flag.set(True)
-                        self.lane_change_dir.value = "left"
-                        self.state = self.S0_AWAIT_COMMAND
-                    else:
-                        self.state = self.S0_AWAIT_COMMAND
-
-
                 #c for starting course through serial
                 elif low_char == "c":
+                    self.selected_track.value = "course"
                     self.start_flag.set(True)
 
-                self.new_char = ""
+                elif low_char == "t":
+                    self.selected_track.value = "test"
+                    self.start_flag.set(True)
+                    
 
+                self.new_char = ""
 
             #check for bytes then read byte then convert byte to text and process text
             elif self.state == self.S2_AWAIT_DIGIT_INPUT:
