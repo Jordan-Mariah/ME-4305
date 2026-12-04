@@ -127,7 +127,6 @@ class TaskManeuver:
 
                     elif self.mode == "stop":
                         #set left and right target shares for motor task
-                        self.set_targets(0.0, 0.0, "stop")
                         self.state = self.S4_STOP_MOTOR
 
                     elif self.mode == "blind drive forward":
@@ -159,8 +158,8 @@ class TaskManeuver:
                         line_position = 0.0
                     base = float(self.starting_speed) #set varriable for base wheel speed
                     #set left and right target value shares for the motor task based on line pos. and base wheel speed
-                    self.set_targets(base * (1 - self.MAX_TURN_RATIO * line_position / 25),
-                                     base * (1 + self.MAX_TURN_RATIO * line_position / 24)) #may need to reverse sign if goes away from line
+                    self.set_targets(base * (1 + self.MAX_TURN_RATIO * line_position / 25),
+                                     base * (1 - self.MAX_TURN_RATIO * line_position / 24)) #may need to reverse sign if goes away from line
 
             elif self.state == self.S3_MERGE_LANE:
                 #update imu data
@@ -212,18 +211,10 @@ class TaskManeuver:
 
 
             # Roll forward at set speed. Read encoders to keep orientation constant.
-            elif self.state == self.S5_BLIND_DRIVE_F:
-                    base = float(self.maneuver_request.value["speed"]) #set varriable for base wheel speed
-                    #set left and right target value shares for the motor task based on line pos. and base wheel speed
-                    self.set_targets(base, base, "rad/s")
+            elif self.state == self.S5_BLIND_DRIVE:
+                    self.set_targets(self.starting_speed, self.starting_omega, "rad/s")
 
-
-            elif self.state == self.S6_BLIND_DRIVE_R:
-                    base = float(self.maneuver_request.value["speed"]) #set varriable for base wheel speed
-                    #set left and right target value shares for the motor task based on line pos. and base wheel speed
-                    self.set_targets(-base, -base, "rad/s") #base neg instead of dirrectly changing driver sign
                 
-
             # Control motors to do an on-the-spot rotation to point ROMI at a given angle. 
             elif self.state == self.S7_POINT_AT_ANGLE: #currently only configures absolute heading
                 imu = self.sensor_data.value.get("imu") #fresh imu data

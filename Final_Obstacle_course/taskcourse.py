@@ -1,6 +1,7 @@
 """Skeletal taskcourse"""
 import time
 from time import ticks_diff, ticks_add
+from maneuver_request import ManeuverRequest
 
 class TaskCourse:
     IDLE = 0

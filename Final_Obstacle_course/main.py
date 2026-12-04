@@ -563,7 +563,7 @@ def main():
         right_mot.disable()
         profiler_reserve = None
         gc.collect()
-        print(cotask.task_list.profile())
+        #print(cotask.task_list.profile())
     
     
 

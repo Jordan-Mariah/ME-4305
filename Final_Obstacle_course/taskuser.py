@@ -4,6 +4,7 @@ from pyb import USB_VCP
 from tshare import Share
 from math import isfinite
 from discrete_pi import DiscretePI
+from maneuver_request import ManeuverRequest
 
 
 
@@ -43,7 +44,7 @@ class TaskUser:
         self.lane_change_flag = lane_change_flag
         self.lane_change_dir = lane_change_dir
         self.start_flag = start_event
-        self.manuever_request = maneuver_request
+        self.manuever_request: ManeuverRequest = maneuver_request.value
         #added this sensor flag 
         self.sensor_flag = sensor_flag
         self.imu_flag = imu_flag
@@ -108,12 +109,6 @@ class TaskUser:
         print("+-----+------------------------------------------------------------------------+")
         print("Validation: signed decimal velocity +/-1000 rad/s; Kp 0.1000; max 24 characters.")
 
-    def test_busy(self):
-
-            return bool((self.motor_test is not None and self.motor_test["active"])
-                    or self.left_test_flag.value or self.right_test_flag.value
-                    or self.left_data.value["count"] or self.right_data.value["count"] or self.current_test)
-
     #returns true if test running, requested, or sending data and otherwise false
 
     def run(self):
@@ -131,23 +126,6 @@ class TaskUser:
                     #convert byutes into character and set new_char
                     self.new_char = buff.decode()
                     self.state = self.S1_PROCESS_COMMAND
-
-                
-                #if string is empty
-                if self.current_test == "":
-                    if self.left_test_flag.value or self.left_data.value["count"]:
-                        #select motor if test requested for that motor
-                        self.current_test = "left"
-                    elif self.right_test_flag.value or self.right_data.value["count"]:
-                        self.current_test = "right"
-                    #for data just selected se tthe sampleindex to 0
-                    if self.current_test:
-                        self.export_index = 0
-                        self.export_phase = "header"
-                #send part of selected data
-                if self.current_test:
-                    #self.transmit_sample()
-                    pass
 
             elif self.state == self.S1_PROCESS_COMMAND:
 
@@ -179,25 +157,24 @@ class TaskUser:
                     #from refactoring we now have a left and right test flag
                     self.left_test_flag.set(False)
                     self.right_test_flag.set(False)
-                    self.line_follow_flag.set(False)
-                    self.lane_change_flag.set(False)
                     self.imu_flag.set(False)
                     if self.sensor_flag is not None:
                         self.sensor_flag.set(False)
+
+                    self.manuever_request["request_id"] = 102
+                    self.manuever_request["mode"] = "stop"
+                    self.line_follow_flag = False
                     self.state = self.S0_AWAIT_COMMAND
 
 
                 elif low_char == "w":
-                    if self.test_busy():
-                        self.serial.write(b"Motor test busy\r\n")
-                        self.state = self.S0_AWAIT_COMMAND
-                        yield self.state
-                        continue
-                    self.manuever_request.value["request_id"] = 101
-                    self.manuever_request.value["distance"] = -1
-                    self.manuever_request.value["angle"] = -1
-                    self.manuever_request.value["speed"] = self.next_effort.value
-                    self.manuever_request.value["mode"] = "line follow"
+                    self.line_follow_flag.value = True
+                    self.sensor_flag.value = True
+                    self.manuever_request["request_id"] = 101
+                    self.manuever_request["distance"] = -1
+                    self.manuever_request["angle"] = -1
+                    self.manuever_request["speed"] = self.next_effort.value
+                    self.manuever_request["mode"] = "line follow"
                     self.state = self.S0_AWAIT_COMMAND
 
 
@@ -211,11 +188,6 @@ class TaskUser:
                     self.state = self.S0_AWAIT_COMMAND
 
                 elif low_char in ("v", "p"):
-                    if self.test_busy():
-                        self.serial.write(b"Motor test busy\r\n")
-                        self.state = self.S0_AWAIT_COMMAND
-                        yield self.state
-                        continue
 
                     #get reference to left motor shared dict
                     #initialize the shared varriables that will recieve the number
@@ -236,9 +208,9 @@ class TaskUser:
                 #d for the implimentation of awsd
                 elif low_char == "d":
                     if self.line_follow_flag.value:
-                        self.lane_change_flag.set(True)
                         self.imu_flag.set(True)
-                        self.lane_change_dir.value = "right"
+                        self.manuever_request["request_id"] = 103
+                        self.manuever_request["speed"] = self.next_effort.value
                         self.state = self.S0_AWAIT_COMMAND
                     else:
                         self.state = self.S0_AWAIT_COMMAND
