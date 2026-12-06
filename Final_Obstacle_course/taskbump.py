@@ -9,7 +9,10 @@ from pyb import Pin, ExtInt, disable_irq, enable_irq
 
 
 class TaskBump:
-    def __init__(self, bump_status, debounce_ms=30):
+    def __init__(self, bump_status, estop_latch, garage_bump_mode, wall_contact_event, debounce_ms=30):
+        self.garage_bump_mode = garage_bump_mode
+        self.wall_contact_event = wall_contact_event
+        self.estop_latch = estop_latch
         self.bump_status = bump_status  # main: Share(False, bool)
         self.debounce_ms = debounce_ms
         # One bit per EXTI line; [current cycle, previous cycle].
@@ -57,12 +60,43 @@ class TaskBump:
         #re swich and check if pressed
         self._pressed[isr_src] = 1 if self._pins[isr_src].value() == 0 else 0 #[0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]
 
+        if self._pressed[isr_src]:
+            if self.garage_bump_mode.value:
+                self.wall_contact_event.value = True
+            else:
+                self.estop_latch.value = True
+
+    def contacts_released(self):
+        return all(pin.value() != 0 for pin in self._pins.values())
+
+    def reset_if_released(self):
+        irq_state = disable_irq()
+        try:
+            # ** Refresh cached contact states before attempting reset.
+            for line, pin in self._pins.items():
+                self._pressed[line] = 1 if pin.value() == 0 else 0
+
+            if any(self._pressed[line] for line in self._pins):
+                self.estop_latch.value = True
+                return False
+
+            self.bump_status.value = False
+            self.estop_latch.value = False
+            return True
+        finally:
+            enable_irq(irq_state)
+
     def _publish_status(self):
         bumped = False #initial status of bump
         for line in self._pins:
             if self._pressed[line] == 1:
                 bumped = True #update bump status if either bump sensor pressed
         self.bump_status.value = bumped
+        if bumped:
+            if self.garage_bump_mode.value:
+                self.wall_contact_event.value = True
+            else:
+                self.estop_latch.value = True
 
     def disable(self):
         """dissabel bump interupt objects"""

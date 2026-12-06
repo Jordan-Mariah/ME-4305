@@ -3,6 +3,9 @@
 import os
 import gc
 gc.collect()
+from taskbutton import TaskButton
+from taskbump import TaskBump
+from pyb import Switch
 from taskmotor import TaskMotor
 gc.collect()
 from taskmaneuver import TaskManeuver
@@ -62,7 +65,7 @@ PI_KP = 0.6
 PI_KI_SAMPLE = 4.0 * MOTOR_PERIOD_MS / 1000
 WHEEL_RADIUS_CM = 3.5
 UI_PERIOD_MS = 10
-SENSOR_PERIOD_MS = 50 #imu
+SENSOR_PERIOD_MS = 20 #imu
 
 
 #PID parameters
@@ -187,8 +190,6 @@ def setup_imu_calibration(imu: BNO055, force=False):
     print("saved IMU calibration")
 
 def main():
-    # Call dibs on a large enough section of RAM to gurrentee room for profiler
-    # Ensure there is enough memory for profiler output
     gc.collect()
     profiler_reserve = bytearray(2048)
 
@@ -270,8 +271,8 @@ def main():
         channels=SENSOR_CHANNELS,
         positions_mm=SENSOR_POSITIONS_MM,
         timer=sensor_timer,
-        sample_count=10,
-        sample_rate_hz=5000,
+        sample_count=5,
+        sample_rate_hz=2000,
         min_span=10,
     )
 
@@ -352,11 +353,18 @@ def main():
     b1_press = Share(False, bool)
     bump_status = Share(False, bool)
     course_status = Share("State", str) #for debugging just tells ui the state
+    garage_bump_mode = Share(False, bool)
+    wall_contact_event = Share(False, bool)
+    wall_approach_active = Share(False, bool)
+    estop_latch = Share(False, bool)
     stop_latch = Share(False, bool)
     selected_track = Share("course", str)
 
     #Create tasks
     left_motor = TaskMotor(
+        wall_contact_event=wall_contact_event,
+        wall_approach_active=wall_approach_active,
+        estop_latch=estop_latch,
         velocity_feedback=VELOCITY_FEEDBACK,
         motor=left_mot,
         encoder=left_encoder,
@@ -380,6 +388,9 @@ def main():
     )
 
     right_motor = TaskMotor(
+        wall_contact_event=wall_contact_event,
+        wall_approach_active=wall_approach_active,
+        estop_latch=estop_latch,
         velocity_feedback=VELOCITY_FEEDBACK,
         motor=right_mot,
         encoder=right_encoder,
@@ -414,6 +425,7 @@ def main():
     right_motor.experiment = motor_test
 
     maneuver = TaskManeuver(
+        estop_latch=estop_latch,
         left_mode=left_mode, 
         right_mode=right_mode,
         left_target=left_target, 
@@ -435,6 +447,10 @@ def main():
     )
 
     task_course = TaskCourse(
+        garage_bump_mode=garage_bump_mode,
+        wall_contact_event=wall_contact_event,
+        wall_approach_active=wall_approach_active,
+        estop_latch=estop_latch,
         start_event = b1_press,
         selected_track=selected_track,
         bump_status = bump_status,
@@ -444,11 +460,29 @@ def main():
         maneuver_request = maneuver_request,
         maneuver_status = maneuver_status,
         course_status = course_status,
-        stop_latch = stop_latch
+        stop_latch = stop_latch,
+        sensor_flag=sensor_flag,
+        imu_flag=imu_flag,
 
     )
 
+    task_bump = TaskBump(
+        bump_status=bump_status, estop_latch=estop_latch,
+        garage_bump_mode=garage_bump_mode, wall_contact_event=wall_contact_event,
+    )
+    task_button = TaskButton(
+        course_status=course_status,
+        pin=Switch(), start_event=b1_press, active_level=True,
+        estop_latch=estop_latch, bump_reader=task_bump,
+        stop_latch=stop_latch, reset_hold_ms=2000,
+    )
+
     task_user = TaskUser(
+        course_status=course_status,
+        button_reader=task_button,
+        estop_latch=estop_latch,
+        bump_reader=task_bump,
+        stop_latch=stop_latch,
         maneuver_status=maneuver_status,
         sensor_data=sensor_data,
         motor_test=motor_test,
@@ -500,6 +534,9 @@ def main():
     )
 
     '''while this is set up like a priority scheduler the priority of each is 1 so it behaves like a round robin scheduler'''
+
+    cotask.task_list.append(cotask.Task(task_button.run(), name="B1", priority=2, period=5, profile=True))
+    cotask.task_list.append(cotask.Task(task_bump.run(), name="Bump", priority=2, period=30, profile=True))
 
     #create the generator and add it to the scheduler
     cotask.task_list.append(
@@ -559,7 +596,7 @@ def main():
     cotask.task_list.append(
         cotask.Task(
             task_course.run(),
-            name = "IMU Reader",
+            name = "Course",
             priority = 1,
             profile = True,
             period = MANEUV_PERIOD_MS
@@ -569,6 +606,8 @@ def main():
 
     #Period of Zero keeps current idle-task behavior
     #Advance the generators until the user requests exit.
+    #gc
+    gc.collect()
     try:
         while not task_user.exit_initiated:
 
@@ -580,6 +619,7 @@ def main():
         print("Program terminated")
 
     finally:
+        task_bump.disable()
         left_mot.disable()
         right_mot.disable()
         profiler_reserve = None

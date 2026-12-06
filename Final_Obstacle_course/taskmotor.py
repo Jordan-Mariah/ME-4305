@@ -54,9 +54,12 @@ class TaskMotor:
     4) Init motor's timer channels
     5)calling the Motor class for left or right motor '''
     def __init__(self, motor: Motor,encoder: Encoder, pid: PID, mode: Share, target: Share, actual_velocity: Share, position_cm: Share, test_flag: Share,
-                 next_kp: Share, data:Share, name: str, battery_voltage, counts_per_revolution, wheel_radius_cm, driver_sign, encoder_sign, period_ms=100, test_target=None, test_duration_ms=2000, test_flags=(), velocity_feedback="encoder"):
+                 next_kp: Share, data:Share, name: str, battery_voltage, counts_per_revolution, wheel_radius_cm, driver_sign, encoder_sign, period_ms=100, test_target=None, test_duration_ms=2000, test_flags=(), velocity_feedback="encoder", estop_latch=None, wall_contact_event=None, wall_approach_active=None):
 
         #Pull args
+        self.wall_contact_event = wall_contact_event
+        self.wall_approach_active = wall_approach_active
+        self.estop_latch = estop_latch
         self.test_target = test_target
         self.test_duration_us = test_duration_ms * 1000
         self.test_flags = test_flags
@@ -134,6 +137,31 @@ class TaskMotor:
 
         # Keep the generator alive so the scheduler can run future requests.
         while True:
+            if self.estop_latch is not None and self.estop_latch.value:
+                self.motor.set_effort(0)
+                self.motor.disable()
+                if self.experiment is not None and self.experiment["active"]:
+                    self.finish_test("aborted")
+                self.mode.set("stop")
+                self.target.set(0.0)
+                self.test_flag.set(False)
+                self.applied_voltage = 0.0
+                self.state = self.S0_IDLE
+                yield self.state
+                continue
+
+            if (
+                self.wall_approach_active is not None
+                and self.wall_approach_active.value
+                and self.wall_contact_event is not None
+                and self.wall_contact_event.value
+            ):
+                self.motor.set_effort(0)
+                self.motor.disable()
+                self.applied_voltage = 0.0
+                self.state = self.S0_IDLE
+                yield self.state
+                continue
 
             self.feedback()
 

@@ -35,7 +35,7 @@ class TaskUser:
     LINE_READY = "Ready for next test"
 
 
-    def __init__(self, left_test_flag: Share, right_test_flag: Share, left_data: Share, right_data: Share, next_effort: Share, line_follow_flag: Share, lane_change_flag: Share, lane_change_dir: Share, start_event: Share, selected_track: Share, maneuver_request: Share, imu_flag: Share, following_target: Share, serial: USB_VCP, next_kp=None, motor_period_ms=100, ui_period_ms=0, battery_voltage=None, sensor_flag=None, motor_test=None, sensor_data=None, maneuver_status=None):
+    def __init__(self, left_test_flag: Share, right_test_flag: Share, left_data: Share, right_data: Share, next_effort: Share, line_follow_flag: Share, lane_change_flag: Share, lane_change_dir: Share, start_event: Share, selected_track: Share, maneuver_request: Share, imu_flag: Share, following_target: Share, serial: USB_VCP, next_kp=None, motor_period_ms=100, ui_period_ms=0, battery_voltage=None, sensor_flag=None, motor_test=None, sensor_data=None, maneuver_status=None, stop_latch=None, estop_latch=None, bump_reader=None, course_status=None, button_reader=None):
 
         #initialize at the begining of the task
         # initialize all of the data as finite objects in task user
@@ -45,6 +45,11 @@ class TaskUser:
         self.line_follow_flag = line_follow_flag
         self.lane_change_flag = lane_change_flag
         self.lane_change_dir = lane_change_dir
+        self.course_status = course_status
+        self.button_reader = button_reader
+        self.estop_latch = estop_latch
+        self.bump_reader = bump_reader
+        self.stop_latch = stop_latch
         self.start_flag = start_event
         self.selected_track = selected_track
         self.manuever_request: ManeuverRequest = maneuver_request.value
@@ -100,27 +105,28 @@ class TaskUser:
 
     #added a way to enter velocity and proportional gain as a user
     def print_help(self):
-        print("+------------------------------------------------------------------------------+")
-        print("| ME 4305 Romi Tuning Interface Help Menu                                      |")
-        print("+-----+------------------------------------------------------------------------+")
-        print("| h/H | Print help menu                                                        |")
-        print("| c/C | Start course sequence                                                  |")
-        print("| t/T | Start test sequence                                                    |")
-        print("| v/V | Enter velocity setpoint rad/s                                          |")
-        print("| l/L |Right lane change                                                       |")
-        print("| x/X |Disable IMU updates for failure test                                    |")
-        print("| q/Q | Show maneuver request and status                                       |")
-        print("| p/P | Enter proportional gain  in V/(rad/s)                                  |")
-        print("| w/W | Start line following                                                   |")
-        print("| s/S | Stop line following                                                    |")
-        print("| f/F | Start blind drive                                                      |")
-        print("| r/R | Reverse blind drive                                                    |")
-        print("| g/G | Enter the target heading [deg]                                         |")
-        print("| a/A | point at an angle                                                      |")
-        print("| i/I | test a few imu headings                                                |")
-        print("| e/E | Exit interface                                                         |")
-        print("+-----+------------------------------------------------------------------------+")
-        print("Validation: signed decimal velocity +/-1000 rad/s; Kp 0.1000; max 24 characters.")
+        print('+------------------------------------------------------------------------------+')
+        print('| ME 4305 Romi Tuning Interface Help Menu |')
+        print('+-----+------------------------------------------------------------------------+')
+        print('| h/H | Print help menu |')
+        print('| c/C | Start course sequence |')
+        print('| t/T | Start test sequence |')
+        print('| v/V | Enter velocity setpoint rad/s |')
+        print('| l/L | Right lane change |')
+        print('| x/X | Disable IMU updates for failure test |')
+        print('| q/Q | Show maneuver request and status |')
+        print('| p/P | Enter proportional gain in V/(rad/s) |')
+        print('| w/W | Start line following |')
+        print('| s/S | Stop line following |')
+        print('| f/F | Start blind drive |')
+        print('| r/R | Reverse blind drive |')
+        print('| g/G | Enter the target heading [deg] |')
+        print('| a/A | point at an angle |')
+        print('| i/I | test a few imu headings |')
+        print('| z/Z | Reset bump stop after releasing contacts |')
+        print('| e/E | Exit interface |')
+        print('+-----+------------------------------------------------------------------------+')
+        print('Validation: signed decimal velocity +/-1000 rad/s; Kp 0.1000; max 24 characters.')
 
     #returns true if test running, requested, or sending data and otherwise false
 
@@ -144,6 +150,12 @@ class TaskUser:
 
                 # Convert recieved char to a lowercase 
                 low_char = self.new_char.lower()
+                if self.estop_latch is not None and self.estop_latch.value and low_char in ("c", "t", "f", "r", "a", "w", "l"):
+                    print("Bump sens press stop latched so release contacts and reset with z")
+                    self.new_char = ""
+                    self.state = self.S0_AWAIT_COMMAND
+                    yield self.state
+                    continue
                 # go back to waiting for a command unless user says to go to a number entry state
                 self.state = self.S0_AWAIT_COMMAND
 
@@ -164,7 +176,10 @@ class TaskUser:
 
 
                 #here stop the line following, but keep going in the program
-                elif low_char == "s": 
+                elif low_char == "s":
+                    if self.stop_latch is not None:
+                        self.stop_latch.set(True)
+                    self.start_flag.set(False) 
                     if self.motor_test is not None and self.motor_test["active"]:
                         self.motor_test["motors"][0].finish_test("aborted")
 
@@ -252,7 +267,34 @@ class TaskUser:
                     print(" IMU updates disabled for failure test")
                     self.state = self.S0_AWAIT_COMMAND
 
+                elif low_char == "z":
+                    if self.estop_latch is None or self.bump_reader is None:
+                        print("the Bump stop is not configured")
+                    elif not self.bump_reader.contacts_released():
+                        print("Release both bump inputs before reset")
+                    else:
+                        self.start_flag.set(False)
+                        self.manuever_request.update(mode="stop", speed=0.0, distance=-1.0, angle=0.0, omega=0.0)
+                        self.manuever_request["request_id"] += 1
+                        if self.stop_latch is not None:
+                            self.stop_latch.set(True)
+                        self.estop_latch.set(False)
+                        print("** Bump stop reset; robot remains stopped")
+                    self.state = self.S0_AWAIT_COMMAND
+
                 elif low_char == "q":
+                    print(" Start event:", self.start_flag.value, "track:", self.selected_track.value)
+                    print(" Bump latch:", self.estop_latch.value if self.estop_latch is not None else None,
+                          "stop pending:", self.stop_latch.value if self.stop_latch is not None else None)
+                    if self.bump_reader is not None:
+                        print(" Bumps released:", self.bump_reader.contacts_released())
+                    if self.course_status is not None:
+                        print(" Course:", self.course_status.value)
+                    if self.button_reader is not None:
+                        print("*B1 stable:", self.button_reader.stable_level,
+                              "armed:", self.button_reader.armed,
+                              "debounce state:", self.button_reader.state)
+
                     if self.maneuver_status is not None:
                         print("Maneuver status:", self.maneuver_status.value)
                     print("Most recent request:", self.manuever_request)
