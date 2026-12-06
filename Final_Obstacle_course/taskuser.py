@@ -3,6 +3,7 @@
 from pyb import USB_VCP
 from tshare import Share
 from math import isfinite
+from time import ticks_ms, ticks_diff
 from discrete_pi import DiscretePI
 from maneuver_request import ManeuverRequest
 
@@ -34,10 +35,11 @@ class TaskUser:
     LINE_READY = "Ready for next test"
 
 
-    def __init__(self, left_test_flag: Share, right_test_flag: Share, left_data: Share, right_data: Share, next_effort: Share, line_follow_flag: Share, lane_change_flag: Share, lane_change_dir: Share, start_event: Share, selected_track: Share, maneuver_request: Share, imu_flag: Share, following_target: Share, serial: USB_VCP, next_kp=None, motor_period_ms=100, ui_period_ms=0, battery_voltage=None, sensor_flag=None, motor_test=None):
+    def __init__(self, left_test_flag: Share, right_test_flag: Share, left_data: Share, right_data: Share, next_effort: Share, line_follow_flag: Share, lane_change_flag: Share, lane_change_dir: Share, start_event: Share, selected_track: Share, maneuver_request: Share, imu_flag: Share, following_target: Share, serial: USB_VCP, next_kp=None, motor_period_ms=100, ui_period_ms=0, battery_voltage=None, sensor_flag=None, motor_test=None, sensor_data=None, maneuver_status=None):
 
         #initialize at the begining of the task
         # initialize all of the data as finite objects in task user
+        self.sensor_flag = sensor_flag
         self.left_test_flag = left_test_flag
         self.right_test_flag = right_test_flag
         self.line_follow_flag = line_follow_flag
@@ -61,12 +63,19 @@ class TaskUser:
         self.battery_voltage = battery_voltage
         self.motor_test = motor_test
         self.exit_initiated = False
+        #imu varriables
+        self.maneuver_status = maneuver_status
+        self.sensor_data = sensor_data
+        self.show_imu = False
+        self.last_imu_print_ms = ticks_ms()
+        self.imu_reference_heading = None
 
 
         # Task variables
         self.new_char = ""
         self.out_buff: list[str] = []
         self.current_test: str = ""
+        self.next_angle = Share(90.0, float)
         self.entry_target = self.next_effort
         self.entry_invalid = False
         self.skip_lf = False
@@ -91,7 +100,6 @@ class TaskUser:
 
     #added a way to enter velocity and proportional gain as a user
     def print_help(self):
-        print("Welcome to the user interface! Print one of the following commands to get started.")
         print("+------------------------------------------------------------------------------+")
         print("| ME 4305 Romi Tuning Interface Help Menu                                      |")
         print("+-----+------------------------------------------------------------------------+")
@@ -99,9 +107,17 @@ class TaskUser:
         print("| c/C | Start course sequence                                                  |")
         print("| t/T | Start test sequence                                                    |")
         print("| v/V | Enter velocity setpoint rad/s                                          |")
+        print("| l/L |Right lane change                                                       |")
+        print("| x/X |Disable IMU updates for failure test                                    |")
+        print("| q/Q | Show maneuver request and status                                       |")
         print("| p/P | Enter proportional gain  in V/(rad/s)                                  |")
         print("| w/W | Start line following                                                   |")
         print("| s/S | Stop line following                                                    |")
+        print("| f/F | Start blind drive                                                      |")
+        print("| r/R | Reverse blind drive                                                    |")
+        print("| g/G | Enter the target heading [deg]                                         |")
+        print("| a/A | point at an angle                                                      |")
+        print("| i/I | test a few imu headings                                                |")
         print("| e/E | Exit interface                                                         |")
         print("+-----+------------------------------------------------------------------------+")
         print("Validation: signed decimal velocity +/-1000 rad/s; Kp 0.1000; max 24 characters.")
@@ -128,6 +144,8 @@ class TaskUser:
 
                 # Convert recieved char to a lowercase 
                 low_char = self.new_char.lower()
+                # go back to waiting for a command unless user says to go to a number entry state
+                self.state = self.S0_AWAIT_COMMAND
 
 
                 #check if exit requested
@@ -154,26 +172,126 @@ class TaskUser:
                     #from refactoring we now have a left and right test flag
                     self.left_test_flag.set(False)
                     self.right_test_flag.set(False)
+                    self.show_imu = False
+                    self.imu_reference_heading = None
                     self.imu_flag.set(False)
                     if self.sensor_flag is not None:
                         self.sensor_flag.set(False)
 
-                    self.manuever_request["request_id"] = 102
+                    self.line_follow_flag.set(False)
+                    self.lane_change_flag.set(False)
+
                     self.manuever_request["mode"] = "stop"
-                    self.line_follow_flag = False
+                    self.manuever_request["speed"] = 0.0
+                    self.manuever_request["distance"] = -1.0
+                    self.manuever_request["angle"] = 0.0
+                    self.manuever_request["omega"] = 0.0
+
+                    # Publish after setting all request fields.
+                    self.manuever_request["request_id"] += 1
                     self.state = self.S0_AWAIT_COMMAND
 
 
                 elif low_char == "w":
                     self.line_follow_flag.value = True
                     self.sensor_flag.value = True
-                    self.manuever_request["request_id"] = 101
                     self.manuever_request["distance"] = -1
                     self.manuever_request["angle"] = -1
                     self.manuever_request["speed"] = self.next_effort.value
                     self.manuever_request["mode"] = "line follow"
+                    self.manuever_request["omega"] = 0.0
+                    self.manuever_request["request_id"] += 1
                     self.state = self.S0_AWAIT_COMMAND
 
+                elif low_char == "f":
+                    self.imu_flag.set(True)
+                    self.manuever_request["mode"] = "blind drive"
+                    self.manuever_request["speed"] = self.next_effort.value
+                    self.manuever_request["distance"] = -1.0
+                    self.manuever_request["angle"] = 0.0
+                    self.manuever_request["omega"] = 0.0
+
+                    self.manuever_request["request_id"] += 1
+                    self.state = self.S0_AWAIT_COMMAND
+
+                elif low_char == "r":
+                    self.imu_flag.set(True)
+                    self.manuever_request["mode"] = "blind drive reverse"
+                    self.manuever_request["speed"] = abs(self.next_effort.value)
+                    self.manuever_request["distance"] = -1.0
+                    self.manuever_request["angle"] = 0.0
+                    self.manuever_request["omega"] = 0.0
+                    self.manuever_request["request_id"] += 1
+                    self.state = self.S0_AWAIT_COMMAND
+
+                elif low_char == "a":
+                    self.imu_flag.set(True)
+                    self.manuever_request["mode"] = "angle point"
+                    self.manuever_request["speed"] = self.next_effort.value
+                    self.manuever_request["angle"] = self.next_angle.value
+                    self.manuever_request["distance"] = -1
+                    self.manuever_request["omega"] = 0.0
+
+                    # Publish a new ID after setting the fields.
+                    self.manuever_request["request_id"] += 1
+                    self.state = self.S0_AWAIT_COMMAND
+
+                elif low_char == "l":
+                    self.imu_flag.set(True)
+                    self.manuever_request["mode"] = "lane change"
+                    self.manuever_request["speed"] = abs(self.next_effort.value)
+                    self.manuever_request["distance"] = -1.0
+                    self.manuever_request["angle"] = 0.0
+                    self.manuever_request["omega"] = 0.0
+                    self.manuever_request["request_id"] += 1
+                    self.state = self.S0_AWAIT_COMMAND
+
+                elif low_char == "x":
+                    # thius disaable the measurements without neeeding a stop request
+                    self.imu_flag.set(False)
+                    print(" IMU updates disabled for failure test")
+                    self.state = self.S0_AWAIT_COMMAND
+
+                elif low_char == "q":
+                    if self.maneuver_status is not None:
+                        print("Maneuver status:", self.maneuver_status.value)
+                    print("Most recent request:", self.manuever_request)
+                    self.state = self.S0_AWAIT_COMMAND
+
+                elif low_char == "i":
+                    if self.sensor_data is None:
+                        print(" IMU share missing")
+
+                    else:
+                        self.show_imu = not self.show_imu
+                        self.imu_reference_heading = None
+                        self.last_imu_print_ms = ticks_ms()
+
+                        if self.show_imu:
+                            # stop motor tests before the manual IMU test.
+                            if self.motor_test is not None and self.motor_test["active"]:
+                                self.motor_test["motors"][0].finish_test("aborted")
+                            self.left_test_flag.set(False)
+                            self.right_test_flag.set(False)
+                            # stoo then testing imu readings
+                            self.line_follow_flag.set(False)
+                            self.lane_change_flag.set(False)
+
+                            self.manuever_request["mode"] = "stop"
+                            self.manuever_request["speed"] = 0.0
+                            self.manuever_request["distance"] = -1.0
+                            self.manuever_request["angle"] = 0.0
+                            self.manuever_request["omega"] = 0.0
+                            self.manuever_request["request_id"] += 1
+
+                            self.imu_flag.set(True)
+                            print(" Rotate robot by hand")
+
+                        else:
+                            # imu reading left of rother maneuvers
+                            print(" IMU display disablde")
+
+                    self.state = self.S0_AWAIT_COMMAND
 
                 #print help menu
                 elif low_char == "h":
@@ -181,18 +299,21 @@ class TaskUser:
                     self.state = self.S0_AWAIT_COMMAND
 
 
-                elif low_char in ("v", "p"):
+                elif low_char in ("v", "p", "g"):
 
                     #get reference to left motor shared dict
                     #initialize the shared varriables that will recieve the number
                     #entry target share is based on if the user enters v or p or none
-                    self.entry_target = self.next_effort if low_char == "v" else self.next_kp
+                    self.entry_target = (self.next_angle if low_char == "g" else
+                                         self.next_effort if low_char == "v" else self.next_kp)
                     #print error if share not supplied
                     if self.entry_target is None:
                         self.serial.write(b"Gain share is not yet configured\r\n")
                         self.state = self.S0_AWAIT_COMMAND
                     else:
                         prompt = "Enter velocity setpoint [rad/s]:" if low_char == "v" else "Enter Kp [V/(rad/s)]:"
+                        if low_char == "g":
+                            prompt = " Enter an absolute heading in[deg]:"
                         self.serial.write((prompt + "\r\n").encode())
                         self.out_buff = []
                         self.entry_invalid = False
@@ -222,6 +343,14 @@ class TaskUser:
 
             #if exit then request termination
             elif self.state == self.S3_PROCESS_DIGIT_INPUT:
+
+                #stops goes through numeric even for a bad entry
+                if self.new_char.lower() == "s":
+                    self.out_buff = []
+                    self.entry_invalid = False
+                    self.state = self.S1_PROCESS_COMMAND
+                    yield self.state
+                    continue
 
                 #Digit input logic tree:
                 if self.new_char.lower() == "e":
@@ -292,4 +421,29 @@ class TaskUser:
                 self.state = self.S2_AWAIT_DIGIT_INPUT
 
                 
+            # Display shared IMU readings without blocking 
+            if self.show_imu and self.sensor_data is not None:
+                now = ticks_ms()
+                if ticks_diff(now, self.last_imu_print_ms) >= 200:
+                    self.last_imu_print_ms = now
+                    imu = self.sensor_data.value.get("imu")
+                    if imu is None:
+                        print("wit for IMU data")
+                    elif not isfinite(imu[0]):
+                        print("Invalid IMU heading")
+                    elif not 0 <= ticks_diff(now, imu[2]) <= 250:
+                        print("IMU data is stale")
+                    else:
+                        heading = imu[0]
+                        if self.imu_reference_heading is None:
+                            self.imu_reference_heading = heading
+                        error = (
+                            (self.imu_reference_heading - heading + 180) % 360
+                        ) - 180
+                        print(
+                            "Heading: {:.1f} deg & Error: {:.1f} deg".format(
+                                heading, error
+                            )
+                        )
+
             yield self.state

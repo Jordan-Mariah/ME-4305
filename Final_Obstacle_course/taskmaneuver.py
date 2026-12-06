@@ -1,14 +1,12 @@
 """this is the nonblocking test for the motor. Here we set up the motor task 
 then it can be instantiated by the left and right motors"""
-from time import ticks_us, ticks_diff, ticks_add
+from time import ticks_us, ticks_ms, ticks_diff, ticks_add
 from driver import Motor
 from encoder import Encoder
 from tshare import Share
 from taskcourse import TaskCourse
 from math import pi, isfinite, sin, radians
 import line_sensor # Only for constant access. Maybe a better solution
-
-print("bingus") # ...dont ask...
 
 class TaskManeuver:
 
@@ -18,8 +16,15 @@ class TaskManeuver:
     S2_FOLLOW_LINE = 2
     S3_MERGE_LANE = 3
     S4_STOP_MOTOR = 4
-    S5_BLIND_DRIVE = 5
+    S5_BLIND_DRIVE_F = 5
+    S6_BLIND_DRIVE_R = 6
     S7_POINT_AT_ANGLE = 7
+
+    #constants for imu loading
+    IMU_WAIT_MS = 1000
+    IMU_MAX_AGE_MS = 250
+    TURN_TIMEOUT_MS = 10000
+    TURN_SIGN = -1 #easy to change if wrong turn dirretion
 
     # Other task constants
     KP: float = 0.001
@@ -30,7 +35,12 @@ class TaskManeuver:
     MERGE_TURN_RATIO: float = 0.2 # Multiplier applied to target speed when changing lanes]
     HEADING_TOLLERANCE: float = 3.0 #starting tollerance (TUNE)
     HEADING_KP: float = 0.1 #this is a complete guess rn (TUNE)
+    DRIVE_HEADING_KP = 0.05  # starting wheel rad/s correction per degree to correct blind drive drift
+    MAX_DRIVE_CORRECTION = 0.5  # max wheel-speed correction in rad/s.
+    DRIVE_TURN_SIGN = -1  # may change to 1 if turnign away from target (left or right commanded in taskcourse)
     LANE_DISTANCE: float = 20.0
+    LANE_TIMEOUT_MS = 15000
+    LANE_HEADING_TOLERANCE = 10.0
 
     WHEEL_RADIUS = 3.5 #cm
     TRACK_WIDTH = 7.0 #cm
@@ -108,31 +118,35 @@ class TaskManeuver:
                         self.state = self.S2_FOLLOW_LINE
 
                     elif self.mode == "lane change":
-                        if imu is not None: #check if the imu has data
-                            self.theta_ref = imu[0] #yaw angle
-                            #self.direction = 1 if self.lane_change_dir.value == "left" else -1 (just chang right)
-                            self.direction = -1
-                            self.displacement = 0.0
-                            self.passed_center = False #for start of lane change
-                            self.last_position = (self.left_position_cm.value + self.right_position_cm.value) / 2
-                            self.state = self.S3_MERGE_LANE
-
-                        else:
-                            self.set_targets(0.0, 0.0, "stop")
-                            self.maneuver_status.set({
-                                "ID": self.active_request_id,
-                                "status": "failed",
-                            })
+                        self.lane_start_ms = ticks_ms()
+                        self.theta_ref = None
+                        self.direction = -1
+                        self.displacement = 0.0
+                        self.passed_center = False
+                        self.set_targets(0.0, 0.0, "stop")
+                        self.state = self.S3_MERGE_LANE
 
                     elif self.mode == "stop":
                         #set left and right target shares for motor task
+                        self.set_targets(0.0, 0.0, "stop")
                         self.state = self.S4_STOP_MOTOR
 
                     elif self.mode == "blind drive":
-                        self.state = self.S5_BLIND_DRIVE
+                        self.drive_start_ms = ticks_ms()
+                        self.drive_heading = None
+                        self.set_targets(0.0, 0.0, "stop")
+                        self.state = self.S5_BLIND_DRIVE_F
 
+                    elif self.mode == "blind drive reverse":
+                        self.drive_start_ms = ticks_ms()
+                        self.drive_heading = None
+                        self.set_targets(0.0, 0.0, "stop")
+                        self.state = self.S6_BLIND_DRIVE_R
 
                     elif self.mode == "angle point":
+                        self.turn_start_ms = ticks_ms()
+                        self.turn_has_imu = False
+                        self.set_targets(0.0, 0.0, "stop")#stop any prev. movements
                         self.state = self.S7_POINT_AT_ANGLE
 
                     else: #unknown mode
@@ -148,7 +162,7 @@ class TaskManeuver:
                             "status": "running",
                         })
 
-            #follow line then go back to idle
+#follow line then go back to idle
             elif self.state == self.S2_FOLLOW_LINE:
                     line_position = self.sensor_data.value.get("line")
                     if line_position is None:
@@ -159,42 +173,50 @@ class TaskManeuver:
                                      base * (1 - self.MAX_TURN_RATIO * line_position / 24)) #may need to reverse sign if goes away from line
 
             elif self.state == self.S3_MERGE_LANE:
+                now = ticks_ms()
+                elapsed = ticks_diff(now, self.lane_start_ms)
                 #update imu data
                 imu = self.sensor_data.value.get("imu")
-                
+
+                imu_ready = (
+                    imu is not None
+                    and isfinite(imu[0])
+                    and 0 <= ticks_diff(now, imu[2]) <= self.IMU_MAX_AGE_MS
+                )
+
                 #lane change 
-                if imu is None:#check if available
+                if elapsed >= self.LANE_TIMEOUT_MS:
+                    self.finish_maneuver("failed", "lane change timeout")
+
+                elif not imu_ready:
                     self.set_targets(0.0, 0.0, "stop")
-                    self.maneuver_status.set({
-                    "ID": self.active_request_id,
-                    "status": "failed",
-                })
-                    self.state =self.S0_IDLE
+                    if self.theta_ref is not None or elapsed >= self.IMU_WAIT_MS:
+                        self.finish_maneuver("failed", "IMU unavailable or stale")
 
                 else:
-                    #yaw angle (heading) relative ot the starting yaw angle
-                    theta = ((imu[0] - self.theta_ref) + 180) % 360 - 180
                     position = (self.left_position_cm.value + self.right_position_cm.value) / 2 #center pos.
+                    if self.theta_ref is None:
+                        self.theta_ref = imu[0]
+                        self.last_position = position
+
+                    #yaw angle (heading) relative ot the starting yaw angle
+                    theta = ((imu[0] - self.theta_ref + 180) % 360) - 180
                     #sideways displacement is sin(relative yaw angle)*change in poition
                     self.displacement += sin(radians(theta)) * (position - self.last_position)
                     self.last_position = position
                     #if passed half way then reverse curve
                     if abs(self.displacement) >= self.LANE_DISTANCE / 2 and not self.passed_center:
-                        self.direction *= -1 #to the right
+                        self.direction *= -1
                         self.passed_center = True
                     #report completion then back to idle once yaw angle is near zero
-                    if abs(theta) <= 10 and self.passed_center:
-                        self.set_targets(0.0, 0.0, "stop")
-                        self.maneuver_status.set({
-                            "ID": self.active_request_id,
-                            "status": "complete"
-                        })
-                        self.state = self.S0_IDLE
+                    if self.passed_center and abs(theta) <= self.LANE_HEADING_TOLERANCE:
+                        print("estimation of the Lane displacement: {:.1f} cm".format(self.displacement))
+                        self.finish_maneuver("complete")
                     else:
-                        base = self.starting_speed
+                        base = abs(float(self.starting_speed))
                         # Vl= Vbase(1-(k*dir))
                         self.set_targets(base * (1 - self.MERGE_TURN_RATIO * self.direction),
-                                            base * (1 + self.MERGE_TURN_RATIO * self.direction))
+                                         base * (1 + self.MERGE_TURN_RATIO * self.direction))
 
 
             #left and right targets should be 0 for stop
@@ -208,42 +230,114 @@ class TaskManeuver:
 
 
             # Roll forward at set speed. Read encoders to keep orientation constant.
-            elif self.state == self.S5_BLIND_DRIVE:
-                    self.set_targets_rot(self.starting_speed, self.starting_omega, "rad/s")
+            elif self.state in (self.S5_BLIND_DRIVE_F, self.S6_BLIND_DRIVE_R):
+                now = ticks_ms()
+                imu = self.sensor_data.value.get("imu")
 
-                
+                imu_ready = (
+                    imu is not None
+                    and isfinite(imu[0])
+                    and 0 <= ticks_diff(now, imu[2]) <= self.IMU_MAX_AGE_MS
+                )
+
+                if not imu_ready:
+                    self.set_targets(0.0, 0.0, "stop")
+
+                    # Allow a little startup time but then fail if data gone once starting
+                    if (
+                        self.drive_heading is not None
+                        or ticks_diff(now, self.drive_start_ms) >= self.IMU_WAIT_MS
+                    ):
+                        self.maneuver_status.set({
+                            "ID": self.active_request_id,
+                            "status": "failed",
+                        })
+                        self.state = self.S0_IDLE
+                        print("in the Blind drive the IMU was unavailable/old data")
+
+                else:
+                    # initial heading capture
+                    if self.drive_heading is None:
+                        self.drive_heading = imu[0] #store heading throughout driving
+
+                    heading_error = (
+                        (self.drive_heading - imu[0] + 180) % 360
+                    ) - 180
+
+                    base = float(self.starting_speed)
+                    if self.state == self.S6_BLIND_DRIVE_R:
+                        base = -abs(base)
+
+                    # correction must be limmited so wheels dont reverse-oops
+                    correction_limit = min(
+                        self.MAX_DRIVE_CORRECTION,
+                        abs(base),
+                    )
+
+                    correction = self.DRIVE_HEADING_KP * heading_error
+                    correction = max(
+                        -correction_limit,
+                        min(correction, correction_limit),
+                    )
+
+                    correction *= self.DRIVE_TURN_SIGN
+                    self.set_targets(base - correction, base + correction)
+
+
             # Control motors to do an on-the-spot rotation to point ROMI at a given angle. 
             elif self.state == self.S7_POINT_AT_ANGLE: #currently only configures absolute heading
-                imu = self.sensor_data.value.get("imu") #fresh imu data
-                if imu is None:#check if available
+
+                now = ticks_ms()
+                elapsed = ticks_diff(now, self.turn_start_ms)
+                imu = self.sensor_data.value.get("imu")
+
+                # TaskImu publishes (heading_deg, yaw_rad_s, timestamp_ms).
+                imu_ready = (
+                    imu is not None
+                    and isfinite(imu[0])
+                    and 0 <= ticks_diff(now, imu[2]) <= self.IMU_MAX_AGE_MS
+                )
+
+                if elapsed >= self.TURN_TIMEOUT_MS:
+                    self.finish_turn("failed", "turn timeout")
+
+                elif not imu_ready:
                     self.set_targets(0.0, 0.0, "stop")
-                    self.maneuver_status.set({
-                    "ID": self.active_request_id,
-                    "status": "failed",
-                })
-                    self.state =self.S0_IDLE
-                
+
+                    # Allow startup time, but fail if readings disappear during a turn.
+                    if self.turn_has_imu or elapsed >= self.IMU_WAIT_MS:
+                        self.finish_turn("failed", "IMU unavailable or stale")
+
                 else:
+                    self.turn_has_imu = True
                     current_heading = imu[0]
                     target_heading = self.starting_angle
+                    max_turn_speed = abs(float(self.starting_speed))
 
-                    #wrap the heading angle
-                    heading_error = ((target_heading - current_heading + 180) % 360) - 180
-
-                    if abs(heading_error) <= self.HEADING_TOLLERANCE:
-                        self.set_targets(0.0, 0.0, "stop")
+                    if (
+                        not isfinite(target_heading)
+                        or not isfinite(max_turn_speed)
+                        or max_turn_speed == 0
+                    ):
+                        self.finish_turn("failed", "invalid angle or speed")
 
                     else:
-                        turn_speed = self.HEADING_KP * (heading_error)
-                        max_turn_speed = abs(float(self.starting_speed))
+                        heading_error = (
+                            (target_heading - current_heading + 180) % 360
+                        ) - 180
 
-                        if turn_speed > max_turn_speed:
-                            turn_speed = max_turn_speed
+                        if abs(heading_error) <= self.HEADING_TOLLERANCE:
+                            self.finish_turn("complete")
 
-                        elif turn_speed < -max_turn_speed:
-                            turn_speed = -max_turn_speed
+                        else:
+                            turn_speed = self.HEADING_KP * heading_error
+                            turn_speed = max(
+                                -max_turn_speed,
+                                min(turn_speed, max_turn_speed),
+                            )
 
-                        self.set_targets(-turn_speed, turn_speed)
+                            turn_speed *= self.TURN_SIGN
+                            self.set_targets(-turn_speed, turn_speed)
 
             yield self.state
 
@@ -272,6 +366,29 @@ class TaskManeuver:
         self.left_mode.set(mode)
         self.right_mode.set(mode)
 
+
+    def finish_maneuver(self, status, reason=None):
+        self.set_targets(0.0, 0.0, "stop")
+        self.maneuver_status.set({
+            "ID": self.active_request_id,
+            "status": status,
+        })
+        self.state = self.S0_IDLE
+        print("maneuver ID {}: {}".format(self.active_request_id, status))
+        if reason is not None:
+            print("Reason:", reason)
+
+    def finish_turn(self, status, reason=None):
+        self.set_targets(0.0, 0.0, "stop")
+        self.maneuver_status.set({
+            "ID": self.active_request_id,
+            "status": status,
+        })
+        self.state = self.S0_IDLE
+
+        print("ID ofAngle turn {}: {}".format(self.active_request_id, status))
+        if reason is not None:
+            print("Angle turn:", reason)
 
     def set_targets_rot(self, speed, omega, mode="rad/s"):
         # Convert speed to cm/s for rotation calculation

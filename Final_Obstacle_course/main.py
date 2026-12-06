@@ -2,11 +2,17 @@
 """Schedule user interaction and both motor experiments."""
 import os
 import gc
+gc.collect()
 from taskmotor import TaskMotor
+gc.collect()
 from taskmaneuver import TaskManeuver
+gc.collect()
 from taskuser import TaskUser
+gc.collect()
 from taskcourse import TaskCourse
+gc.collect()
 from tasksensor import TaskSensor
+gc.collect()
 from taskimu import TaskImu
 from tshare import Share
 from time import ticks_ms, ticks_diff, sleep_ms
@@ -55,8 +61,8 @@ CONTROLLER_MODE = "original" #how do we control voltage to motors, "original" or
 PI_KP = 0.6
 PI_KI_SAMPLE = 4.0 * MOTOR_PERIOD_MS / 1000
 WHEEL_RADIUS_CM = 3.5
-UI_PERIOD_MS = 0
-SENSOR_PERIOD_MS = 50
+UI_PERIOD_MS = 10
+SENSOR_PERIOD_MS = 50 #imu
 
 
 #PID parameters
@@ -443,6 +449,8 @@ def main():
     )
 
     task_user = TaskUser(
+        maneuver_status=maneuver_status,
+        sensor_data=sensor_data,
         motor_test=motor_test,
         left_test_flag=left_test_flag,
         right_test_flag=right_test_flag,
@@ -516,7 +524,7 @@ def main():
         cotask.Task(
             task_user.run(),
             name = "User Input",
-            priority = 0,
+            priority = 2,
             profile = True,
             period = UI_PERIOD_MS
         )
@@ -542,7 +550,7 @@ def main():
         cotask.Task(
             task_imu.run(),
             name = "IMU Reader",
-            priority = 0,
+            priority = 1,
             profile = True,
             period = SENSOR_PERIOD_MS
         )
