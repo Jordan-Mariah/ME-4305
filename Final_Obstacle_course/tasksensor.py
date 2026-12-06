@@ -1,11 +1,10 @@
 from line_sensor import LineSensor
-from time import ticks_us, ticks_diff, ticks_add
+from time import ticks_us
 from tshare import Share
 
 
 # Define constants
 
-SAMPLE_PER = 50_000
 
 # States
 S0_IDLE = 0
@@ -30,14 +29,12 @@ class TaskSensor():
             # Wait for collection signal
             if self.state == S0_IDLE:
                 if self.sensor_flag.value == True:
-                    sample_next = ticks_us()
                     self.state = S1_GET_CENTROID
 
 
-            # Collect and export data every SAMPLE_PER[iod]
+            # scheduler set sampling period.
             elif self.state == S1_GET_CENTROID:
-                if ticks_diff(sample_next, ticks_us()) <= 0:
-                    # Period elapsed, collect and export data
+                if self.sensor_flag.value:
 
                     line_data = self.line_sensor.read_centroid()
                     #copy the sensor attributes into shared dictionary
@@ -47,10 +44,12 @@ class TaskSensor():
                     self.sensor_data.value["sensor_time_us"] = ticks_us()
                     self.sensor_data.value["line"] = line_data
 
-                    sample_next = ticks_add(ticks_us(), SAMPLE_PER)
 
                 # Check if data collection is dissabled
                 if self.sensor_flag.value == False:
+                    self.sensor_data.value["line"] = None
+                    self.sensor_data.value["line_detected"] = False
+                    self.sensor_data.value["sensor_time_us"] = None
                     self.state = S0_IDLE
 
             yield self.state

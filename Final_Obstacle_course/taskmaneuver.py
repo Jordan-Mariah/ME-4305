@@ -38,6 +38,8 @@ class TaskManeuver:
     DRIVE_HEADING_KP = 0.05  # starting wheel rad/s correction per degree to correct blind drive drift
     MAX_DRIVE_CORRECTION = 0.5  # max wheel-speed correction in rad/s.
     DRIVE_TURN_SIGN = -1  # may change to 1 if turnign away from target (left or right commanded in taskcourse)
+    LINE_WAIT_MS = 1000
+    LINE_MAX_AGE_US = 250_000
     LANE_DISTANCE: float = 20.0
     LANE_TIMEOUT_MS = 15000
     LANE_HEADING_TOLERANCE = 10.0
@@ -114,7 +116,11 @@ class TaskManeuver:
                             "status": "imu failed"})
 
                     #go into state based on mode
-                    elif self.mode == "line follow" and not self.sensor_data.value["all_black"]:
+                    elif self.mode == "line follow":
+                        self.line_start_ms = ticks_ms()
+                        self.line_start_us = ticks_us()
+                        self.line_has_data = False
+                        self.set_targets(0.0, 0.0, "stop")
                         self.state = self.S2_FOLLOW_LINE
 
                     elif self.mode == "lane change":
@@ -164,13 +170,24 @@ class TaskManeuver:
 
 #follow line then go back to idle
             elif self.state == self.S2_FOLLOW_LINE:
-                    line_position = self.sensor_data.value.get("line")
-                    if line_position is None:
-                        line_position = 0.0
+                line_position = self.sensor_data.value.get("line")
+                sensor_time = self.sensor_data.value.get("sensor_time_us")
+                line_ready = (
+                    sensor_time is not None
+                    and ticks_diff(sensor_time, self.line_start_us) >= 0
+                    and 0 <= ticks_diff(ticks_us(), sensor_time) <= self.LINE_MAX_AGE_US
+                )
+                if not line_ready:
+                    self.set_targets(0.0, 0.0, "stop")
+                    if self.line_has_data or ticks_diff(ticks_ms(), self.line_start_ms) >= self.LINE_WAIT_MS:
+                        self.finish_maneuver("failed", "line data unavailable or stale")
+                elif line_position is None or not isfinite(line_position):
+                    self.finish_maneuver("failed", "line not detected")
+                else:
+                    self.line_has_data = True
                     base = float(self.starting_speed) #set varriable for base wheel speed
-                    #set left and right target value shares for the motor task based on line pos. and base wheel speed
-                    self.set_targets(base * (1 + self.MAX_TURN_RATIO * line_position / 25),
-                                     base * (1 - self.MAX_TURN_RATIO * line_position / 24)) #may need to reverse sign if goes away from line
+                    correction = self.MAX_TURN_RATIO * max(-1.0, min(line_position / 24.0, 1.0))
+                    self.set_targets(base * (1 - correction), base * (1 + correction))
 
             elif self.state == self.S3_MERGE_LANE:
                 now = ticks_ms()

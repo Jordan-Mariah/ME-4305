@@ -24,7 +24,7 @@ SENSOR_PINS = (
 SENSOR_CHANNELS = tuple(range(1, 14))
 # Assumes channel 1 on right of ROMI but verify
 # reverse position signs for if channel 1 is on left of Romi
-SENSOR_POSITIONS_MM = tuple(range(-24, 25, 4))
+SENSOR_POSITIONS_MM = tuple(range(24, -25, -4))
 # check ST-LINK USART bridge routing before using PA2.
 # =scale battery voltage to ADC range with a suitable divider.
 BATTERY_SENSE_PIN = Pin.cpu.A2  # CN10-35; no ADC instantiated here

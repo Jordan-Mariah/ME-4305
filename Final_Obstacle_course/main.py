@@ -537,7 +537,7 @@ def main():
         cotask.Task(
             task_sensor.run(),
             name = "Sensor Reader",
-            priority = 0,
+            priority = 1,
             profile = True,
             period = SENSOR_PERIOD_MS
         )
