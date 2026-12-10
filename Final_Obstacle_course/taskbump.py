@@ -9,9 +9,7 @@ from pyb import Pin, ExtInt, disable_irq, enable_irq
 
 
 class TaskBump:
-    def __init__(self, bump_status, estop_latch, garage_bump_mode, wall_contact_event, debounce_ms=30):
-        self.garage_bump_mode = garage_bump_mode
-        self.wall_contact_event = wall_contact_event
+    def __init__(self, bump_status, estop_latch, debounce_ms=30):
         self.estop_latch = estop_latch
         self.bump_status = bump_status  # main: Share(False, bool)
         self.debounce_ms = debounce_ms
@@ -61,10 +59,7 @@ class TaskBump:
         self._pressed[isr_src] = 1 if self._pins[isr_src].value() == 0 else 0 #[0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]
 
         if self._pressed[isr_src]:
-            if self.garage_bump_mode.value:
-                self.wall_contact_event.value = True
-            else:
-                self.estop_latch.value = True
+            self.estop_latch.value = True
 
     def contacts_released(self):
         return all(pin.value() != 0 for pin in self._pins.values())
@@ -72,7 +67,7 @@ class TaskBump:
     def reset_if_released(self):
         irq_state = disable_irq()
         try:
-            # ** Refresh cached contact states before attempting reset.
+            # only clear bump latch if bump no longer being pressed
             for line, pin in self._pins.items():
                 self._pressed[line] = 1 if pin.value() == 0 else 0
 
@@ -93,10 +88,7 @@ class TaskBump:
                 bumped = True #update bump status if either bump sensor pressed
         self.bump_status.value = bumped
         if bumped:
-            if self.garage_bump_mode.value:
-                self.wall_contact_event.value = True
-            else:
-                self.estop_latch.value = True
+            self.estop_latch.value = True
 
     def disable(self):
         """dissabel bump interupt objects"""

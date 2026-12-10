@@ -80,7 +80,7 @@ class TaskButton:
                         else:
                             self.hold_start = None
                 else:
-                    # ** Both bumps must remain released throughout the reset hold.
+                    # both bumps released for reset
                     self.hold_start = None
 
             yield self.state

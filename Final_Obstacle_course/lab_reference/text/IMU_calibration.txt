@@ -1,0 +1,23 @@
+IMU CALIBRATION: SAVE AND RESTORE
+IN: learned 22-byte profile and configuration
+OUT: calibration JSON / restored profile
+CONNECT: main <-> calibration file <-> IMU
+
+SAVE
+  calibration = {
+    version: 1,
+    config: sensor identity, mode, axis mapping,
+    profile: list of 22 calibration bytes
+  }
+  Write dictionary to JSON file.
+
+LOAD
+  Read dictionary from JSON file.
+  Convert stored profile list to bytes.
+  main passes bytes to IMU profile writer.
+
+KEY IDEA
+This file stores calibration; main conducts it.
+JSON stores byte values as an ordinary list.
+Profile includes learned offsets/settings.
+Validation helpers are omitted here.

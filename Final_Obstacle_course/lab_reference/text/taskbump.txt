@@ -1,0 +1,76 @@
+BUMP TASK: INTERRUPT AND DEBOUNCE
+IN: two active-low switches on PC8 and PC9
+OUT: current bump status and latched stop
+CONNECT: pin interrupt -> shared latch -> motors
+
+SETUP
+  Configure input pull-ups.
+  Allocate pressed-state array and two masks.
+  Register rising/falling-edge callbacks.
+
+EDGE CALLBACK(line)
+  Set line's bit in current debounce mask.
+  Disable that line's interrupt temporarily.
+  pressed[line] = (pin level == LOW)
+  If pressed: stop_latch = true
+
+PERIODIC TASK
+  reenable_mask = previous_mask
+  previous_mask = current_mask
+  current_mask = 0
+  For each marked line in reenable_mask:
+    Reenable interrupt and reread pin.
+  bump_status = any switch pressed
+  If bumped: latch stop true.
+  yield
+
+RESET
+  Read physical switches.
+  Once both released: clear bump and stop latch.
+
+KEY IDEA
+bit = 1 << line; set with mask OR bit.
+Test a bit with mask AND bit.
+Current level clears on release; latch persists.
+Keep interrupt work short and reuse arrays.
+Mask exchange is atomic in the source.
+
+CALLBACK REGISTRATION
+self._db_mask = array('H', [0, 0])
+self._pressed = array('B', [0]*16)
+pin = Pin('PC8', Pin.IN, Pin.PULL_UP)
+line = pin.pin()
+self._pins[line] = pin
+self._callbacks[line] = ExtInt(
+    pin, ExtInt.IRQ_RISING_FALLING,
+    Pin.PULL_UP, self._callback)
+# Repeat setup for PC9.
+# Pass method WITHOUT parentheses.
+
+CALLBACK CODE
+ def _callback(self, line):
+    self._db_mask[0] |= 1 << line
+    self._callbacks[line].disable()
+    self._pressed[line] = (
+        self._pins[line].value() == 0)
+    if self._pressed[line]:
+        self.estop_latch.value = True
+
+ATOMIC MASK EXCHANGE IN TASK
+irq_state = disable_irq()
+reenable = self._db_mask[1]
+self._db_mask[1] = self._db_mask[0]
+self._db_mask[0] = 0
+enable_irq(irq_state)
+for line in self._callbacks:
+    if reenable & (1 << line):
+        self._callbacks[line].enable()
+        # Resample pin and publish status.
+
+BIT OPERATION PATTERNS
+bit = 1 << line  # choose bit position
+mask |= bit      # set bit; keep other bits
+mask & bit       # test bit
+mask &= ~bit     # clear bit (general pattern)
+# Short callback; no growing lists in ISR.
+# Protect memory shared by task and ISR.

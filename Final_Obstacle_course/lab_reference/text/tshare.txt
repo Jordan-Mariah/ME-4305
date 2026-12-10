@@ -1,0 +1,26 @@
+SHARE: PASS VALUES BETWEEN TASKS
+IN: value written by one task
+OUT: latest value read by another task
+
+CREATE
+  target = Share(initial_value)
+
+WRITE
+  target.set(new_value)
+  Conceptually: target.value = new_value
+
+READ
+  value = target.value
+
+EXAMPLE CONNECTION
+  Maneuver writes left_target.set(left_speed).
+  Left motor reads left_target.value.
+  Motor writes left_position_cm.set(distance).
+  Course reads left_position_cm.value.
+
+KEY IDEA
+Pass the SAME Share object to both tasks.
+A Share holds the latest value, not a queue.
+A dictionary Share can hold several fields.
+force_set replaces value, optionally its type.
+Type checks are omitted in this pseudocode.

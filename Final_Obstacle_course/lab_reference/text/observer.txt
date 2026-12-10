@@ -1,0 +1,37 @@
+OBSERVER: ESTIMATE MOTOR STATE
+IN: encoder angle and applied motor voltage
+OUT: estimated wheel velocity
+CONNECT: taskmotor -> observer -> feedback
+
+STATE AND INPUT
+  x = [velocity, position, disturbance]
+  w = [applied_voltage, measured_position]
+  Ao, Bo = designed discrete model matrices
+  sample period = 20 ms
+
+NEXT_ESTIMATE(position, voltage)
+  w = [voltage, position]
+  x_next = Ao*x + Bo*w
+  swap x and x_next buffers
+  return x[0]
+
+MATRIX MULTIPLICATION BY LOOPS
+  for each state row i:
+    value = 0
+    for each state j: value += Ao[i,j]*x[j]
+    for each input j: value += Bo[i,j]*w[j]
+    x_next[i] = value
+
+RESET AT REST
+  x = [0, current_encoder_position, 0]
+  copy x to next-state buffer
+
+KEY IDEA
+Calculate ALL next states before replacing x.
+Use actual limited voltage as the input.
+Model matrices must match sample period.
+Co is identity and Do is zero in this source.
+
+BUFFER SWAP
+self.x, self.x_next = self.x_next, self.x
+# Reuse storage after all rows are computed.

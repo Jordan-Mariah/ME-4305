@@ -508,19 +508,6 @@ def main():
         following_target=following_target,
     )
 
-    # Starts/checks the left motor test
-    # Starts/checks the right motor test
-    # Reads left test samples for serial output
-    # Flag for line following behavior
-    # Enables and dissables the line sensor
-    # Enables and dissables the IMU
-    # Flag for lane change behavior
-    #direction of lane change
-    # Reads right test samples for serial output
-    # Reads/updates velocity setpoint
-    # UI will update through gain entry
-    # USB serial interface for commands and CSV output
-    #* Pass firmware configuration for the descriptive test header.
     task_sensor = TaskSensor(
         line_sensor=line_sensor,
         sensor_flag=sensor_flag,
@@ -533,7 +520,7 @@ def main():
         sensor_data=sensor_data
     )
 
-    '''while this is set up like a priority scheduler the priority of each is 1 so it behaves like a round robin scheduler'''
+   #setup like priority scheduler but same priority tasks are scheduled round robin
 
     cotask.task_list.append(cotask.Task(task_button.run(), name="B1", priority=2, period=5, profile=True))
     cotask.task_list.append(cotask.Task(task_bump.run(), name="Bump", priority=2, period=30, profile=True))

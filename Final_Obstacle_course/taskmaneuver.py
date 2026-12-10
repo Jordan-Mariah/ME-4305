@@ -22,7 +22,7 @@ class TaskManeuver:
     #constants for imu loading
     IMU_WAIT_MS = 1000
     IMU_MAX_AGE_MS = 250
-    TURN_TIMEOUT_MS = 10000
+    TURN_TIMEOUT_MS = 10000 #10s turn max
     TURN_SIGN = -1 #easy to change if wrong turn dirretion
 
     # Other task constants
@@ -233,18 +233,18 @@ class TaskManeuver:
                         base = -abs(base)
 
                     # correction must be limmited so wheels dont reverse-oops
-                    correction_limit = min(
+                    correction_limit = min( # how much correcton can change wheel speed
                         self.MAX_DRIVE_CORRECTION,
                         abs(base),
                     )
 
                     correction = self.DRIVE_HEADING_KP * heading_error
-                    correction = max(
+                    correction = max( #same limmiting idea
                         -correction_limit,
                         min(correction, correction_limit),
                     )
 
-                    correction *= self.DRIVE_TURN_SIGN
+                    correction *= self.DRIVE_TURN_SIGN #convert the correction to actual steering change
                     self.set_targets(base - correction, base + correction)
 
 
@@ -256,23 +256,23 @@ class TaskManeuver:
                 imu = self.sensor_data.value.get("imu")
 
                 # TaskImu publishes (heading_deg, yaw_rad_s, timestamp_ms).
-                imu_ready = (
+                imu_ready = ( #is IMU reading usable
                     imu is not None
                     and isfinite(imu[0])
                     and 0 <= ticks_diff(now, imu[2]) <= self.IMU_MAX_AGE_MS
                 )
 
-                if elapsed >= self.TURN_TIMEOUT_MS:
-                    self.finish_turn("failed", "turn timeout")
+                if elapsed >= self.TURN_TIMEOUT_MS:#timeout if turn too sole
+                    self.finish_turn("failed", "turn timeout")#just testing indicator
 
-                elif not imu_ready:
+                elif not imu_ready: #if imu readings are missing or old
                     self.set_targets(0.0, 0.0, "stop")
 
                     # Allow startup time, but fail if readings disappear during a turn.
                     if self.turn_has_imu or elapsed >= self.IMU_WAIT_MS:
                         self.finish_turn("failed", "IMU unavailable or stale")
 
-                else:
+                else:#get current and target heading
                     self.turn_has_imu = True
                     current_heading = imu[0]
                     target_heading = self.starting_angle
@@ -285,14 +285,16 @@ class TaskManeuver:
                     ):
                         self.finish_turn("failed", "invalid angle or speed")
 
-                    else:
+                    else:#calc shorted error dir.
                         heading_error = (
                             (target_heading - current_heading + 180) % 360
                         ) - 180
 
+                        #complete if corrected adequately
                         if abs(heading_error) <= self.HEADING_TOLLERANCE:
                             self.finish_turn("complete")
 
+                        #else contiue correcting
                         else:
                             turn_speed = self.HEADING_KP * heading_error
                             turn_speed = max(
@@ -300,7 +302,7 @@ class TaskManeuver:
                                 min(turn_speed, max_turn_speed),
                             )
 
-                            turn_speed *= self.TURN_SIGN
+                            turn_speed *= self.TURN_SIGN #apply dirrection of turn
                             self.set_targets(-turn_speed, turn_speed)
 
             yield self.state
@@ -321,6 +323,7 @@ class TaskManeuver:
         if elapsed >= self.LANE_TIMEOUT_MS:
             self.finish_maneuver("failed", "lane change timeout")
 
+        #error for lane change not working
         elif not imu_ready:
             self.set_targets(0.0, 0.0, "stop")
             #lanechange already recieved valid imu heading or timeout has passed
@@ -357,12 +360,12 @@ class TaskManeuver:
     def follow_line_step(self):
         line_position = self.sensor_data.value.get("line")
         sensor_time = self.sensor_data.value.get("sensor_time_us")
-        line_ready = (
+        line_ready = ( #store ready conditionals
             sensor_time is not None
             and 0 <= ticks_diff(ticks_us(), sensor_time) <= self.LINE_MAX_AGE_US
         )
-        if not line_ready:
-            self.set_targets(0.0, 0.0, "stop")
+        if not line_ready: #if data is missing or old
+            self.set_targets(0.0, 0.0, "stop") #stop and report faiul
             if self.line_has_data or ticks_diff(ticks_ms(), self.line_start_ms) >= self.LINE_WAIT_MS:
                 self.finish_maneuver("failed", "line data unavailable or stale")
         #treat as a course marker
@@ -383,7 +386,7 @@ class TaskManeuver:
                 self.set_targets(base, base)
         elif not isfinite(line_position): #invalid position measurement
             self.finish_maneuver("failed", "invalid line position")
-        else:#actual line following math
+        else:#actual line following math (everything before was just failure cases or all black stop)
             self.line_has_data = True
             self.line_lost_ms = None
             base = float(self.starting_speed) #set varriable for base wheel speed

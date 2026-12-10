@@ -1,0 +1,66 @@
+IMU DRIVER: I2C REGISTERS TO NUMBERS
+IN: BNO055 register bytes
+OUT: heading, Euler angles, yaw rate
+CONNECT: IMU -> taskimu -> maneuver/course
+
+INITIALIZE
+  Create I2C controller at 400 kHz.
+  Allocate reusable 22-byte buffer.
+  Select register page zero.
+  Enter configuration mode.
+  Select degrees and degrees/second.
+  Set axis mapping.
+  Enter fusion mode 0x08.
+
+BUFFER AND REGISTER CODE
+def __init__(self, i2c):
+    self._i2c = i2c
+    self._buf = bytearray(22)
+
+# reg = (address, struct format)
+def _read_reg(self, reg):
+    length = calcsize(reg[1])
+    buf = memoryview(self._buf)[:length]
+    self._i2c.mem_read(
+        buf, self.DEV_ADDR, reg[0])
+    return unpack_from(reg[1], buf)
+
+def _write_reg(self, reg, value):
+    data = pack(reg[1], value)
+    self._i2c.mem_write(
+        data, self.DEV_ADDR, reg[0])
+
+def euler(self):
+    head, roll, pitch = self._read_reg(
+        BNO055.reg.EUL_DATA_ALL)
+    return (head/16, roll/16, pitch/16)
+
+CONVERSIONS
+  heading_deg = signed16(0x1A)/16
+  yaw_deg_s = signed16(0x18)/16
+  heading, roll, pitch = three words /16
+
+CALIBRATION STATUS BIT FIELDS
+  system = (status >> 6) & 0b11
+  gyro   = (status >> 4) & 0b11
+  accel  = (status >> 2) & 0b11
+  mag    = status & 0b11
+  Each level is 0..3; 3 is fully calibrated.
+
+PROFILE READ / WRITE
+  Save operating mode.
+  Enter configuration mode.
+  Read/write 22 bytes starting at 0x55.
+  Restore operating mode.
+
+KEY IDEA
+memoryview shares buffer storage, not a copy.
+Register format determines byte order and sign.
+
+STRUCT AND BIT SYNTAX
+'<' = little endian; 'h' = signed 16-bit.
+'<hhh' = three signed words, six bytes.
+Shift moves desired bits to the right end.
+& 0b11 keeps only the lowest two bits.
+bytearray(22) allocates 22 zero bytes.
+memoryview uses those same bytes.

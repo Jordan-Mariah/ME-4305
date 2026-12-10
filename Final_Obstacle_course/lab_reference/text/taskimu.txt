@@ -1,0 +1,24 @@
+IMU TASK: PUBLISH HEADING AND YAW RATE
+IN: IMU driver and enable flag
+OUT: shared IMU tuple
+CONNECT: IMU -> TaskImu -> maneuver/course
+
+STATE FLOW
+  IDLE -> READ when imu_flag is true
+  READ -> IDLE when imu_flag is false
+
+EACH READ TURN
+  heading_deg = imu.heading()
+  yaw_deg_s = imu.read_gyro_z()
+  yaw_rad_s = yaw_deg_s*pi/180
+  sensor_data['imu'] =
+    (heading_deg, yaw_rad_s, timestamp_ms)
+  yield
+
+WHEN DISABLED
+  sensor_data['imu'] = None
+  yield
+
+KEY IDEA
+Publish a whole measurement tuple together.
+Heading is an angle; yaw rate is angular speed.

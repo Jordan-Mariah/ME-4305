@@ -1,0 +1,39 @@
+BASELINE TEST: STEP RESPONSE
+IN: speed setpoint, gains, encoders
+OUT: timestamped samples and serial data
+CONNECT: controller + motors -> buffers -> PC
+
+SETUP
+  Allocate time, setpoint, speed, voltage arrays.
+  capacity = duration_ms/period_ms + spare slots
+  state = IDLE
+
+START
+  Stop motors; reset controllers.
+  Clear sample count; state = SETTLING.
+
+SETTLING
+  Read encoder speeds on each sample period.
+  After 0.5 seconds and wheels near rest:
+    Enable both motors; reset controllers.
+    Save start time; state = RUNNING.
+
+RUNNING: EACH SAMPLE PERIOD
+  For each wheel:
+    speed = signed counts_s * 2*pi/counts_per_rev
+    V = controller(target_speed, speed)
+    V = clamp(V, -voltage_limit, voltage_limit)
+    duty = driver_sign * 100*V/battery_voltage
+    Apply duty.
+  Store selected wheel's time, target, speed, V.
+  Increment sample index.
+  At duration: stop motors; state = EXPORTING.
+
+EXPORTING
+  Send configuration and CSV column names.
+  Send stored samples in order.
+  Send end and ready messages; state = IDLE.
+
+KEY IDEA
+Both wheels run; one wheel's data is selected.
+Record first, transmit after the experiment.

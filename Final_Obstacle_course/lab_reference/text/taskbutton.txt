@@ -1,0 +1,34 @@
+BUTTON TASK: NONBLOCKING DEBOUNCE
+IN: button pin and elapsed milliseconds
+OUT: start event or stop request
+CONNECT: button -> course
+
+POLL STATE
+  Read pin.
+  If different from stable level:
+    candidate = pin level
+    candidate_start = now
+    state = DEBOUNCE
+
+DEBOUNCE STATE
+  If pin differs from candidate:
+    candidate = pin level
+    candidate_start = now
+  Else if candidate stayed steady for 20 ms:
+    stable = candidate
+    On release: arm next press.
+    On armed press:
+      If course running: request stop.
+      Else: publish start event.
+    state = POLL
+  yield after each turn
+
+LONG HOLD TO RESET BUMP LATCH
+  With contacts released, hold button 2 seconds.
+  Clear bump latch; keep course stopped.
+  Require release before another start press.
+
+KEY IDEA
+Elapsed-time checks replace blocking sleep.
+A press is an event; held level is a state.
+Debouncing is the core algorithm here.

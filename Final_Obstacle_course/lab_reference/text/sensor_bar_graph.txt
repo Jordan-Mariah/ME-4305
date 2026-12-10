@@ -1,0 +1,24 @@
+TERMINAL BAR GRAPH: GENERIC ADAPTER
+IN: a function returning 13 readings
+OUT: channel values and horizontal bars
+Standalone display template.
+
+DISPLAY ALGORITHM
+  For each channel:
+    bar_length = int(36*reading/4095)
+    Build label + value + repeated '#' characters.
+  Combine rows into a terminal frame.
+  Repeat until q:
+    Acquire new readings.
+    Move cursor home and redraw frame.
+    Wait for display refresh interval.
+
+ADAPTER CONNECTION
+  Construct a configured LineSensor.
+  Bind its read_averages method as read_values.
+  Pass read_values and channel order to display.
+
+KEY IDEA
+The source main() is an unfinished adapter:
+its empty PINS and read_flat call need setup.
+bar_graph_sensor contains the concrete version.

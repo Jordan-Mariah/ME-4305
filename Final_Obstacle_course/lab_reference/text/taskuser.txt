@@ -1,0 +1,47 @@
+USER TASK: SERIAL COMMAND STATE MACHINE
+IN: USB serial characters
+OUT: settings, start flags, motion requests
+CONNECT: terminal -> TaskUser -> shared commands
+
+STATE FLOW
+  WAIT_COMMAND -> PROCESS_COMMAND
+  Numeric command -> READ_NUMBER -> APPLY_NUMBER
+  Return to WAIT_COMMAND; yield each turn.
+
+COMMAND FUNDAMENTALS
+  c: select course; publish start event
+  t: select test track; publish start event
+  w: enable sensor; request line follow
+  l: enable IMU; request lane change
+  f/r: enable IMU; request forward/reverse drive
+  g: enter absolute heading
+  a: request turn to entered heading
+  v: enter wheel-speed setpoint
+  p: enter proportional gain
+  s: publish stop and disable motion flags
+  e: request application exit
+  h/q/i: display help, status, or IMU
+
+NUMERIC INPUT BUFFER
+  buffer = empty list
+  On digit, sign or decimal point: append char.
+  On backspace: remove last char.
+  On Enter:
+    value = float(join(buffer))
+    Store in selected setting Share.
+    Clear buffer; return to WAIT_COMMAND.
+
+PUBLISH MANEUVER
+  Store mode, speed, distance, angle, omega.
+  Increment request_id after all fields.
+
+DATA EXPORT
+  Read recorded rows from motor test buffer.
+  Send header, configuration, column names.
+  Send samples, then footer and ready message.
+  Track row index and pending unsent bytes.
+
+KEY IDEA
+Parse a number only after Enter.
+Shared settings connect UI to other tasks.
+Export is separate from timed data collection.

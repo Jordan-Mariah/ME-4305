@@ -1,0 +1,29 @@
+MANEUVER REQUEST: SHARED MESSAGE FORMAT
+IN: course or user commands
+OUT: a command read by TaskManeuver
+
+FIELDS
+  request_id: unique increasing command number
+  mode: line follow, lane change, stop,
+        blind drive, reverse drive, angle point
+  speed: requested wheel speed in rad/s
+  distance: requested distance in cm
+  angle: absolute heading in degrees
+  omega: rotation parameter
+
+PUBLISH
+  Fill all motion fields.
+  Increment request_id LAST.
+
+CONSUME
+  If ID differs from active ID:
+    Copy fields; choose maneuver state.
+    Publish {ID, status: running}.
+  On completion publish {ID, status: complete}.
+
+KEY IDEA
+An unchanged ID means the same request.
+Match completion ID to the request you sent.
+Current maneuver drive states do not enforce
+distance; course watches encoder displacement.
+TypedDict in Python describes message fields.

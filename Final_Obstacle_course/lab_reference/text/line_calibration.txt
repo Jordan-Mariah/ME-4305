@@ -1,0 +1,30 @@
+LINE CALIBRATION: SAVE AND RESTORE
+IN: channel order, black and white averages
+OUT: JSON calibration dictionary
+CONNECT: main <-> file -> LineSensor
+
+COLLECT IN MAIN
+  Place all sensors over black; read averages.
+  Place all sensors over white; read averages.
+  calibration = {
+    channels: sensor order,
+    black: black averages,
+    white: white averages
+  }
+
+SAVE
+  Write calibration dictionary as JSON.
+
+LOAD
+  Read JSON dictionary.
+  Pass dictionary to sensor.set_calibration().
+
+USED BY LINE SENSOR
+  span = black - white
+  weight = (reading - white)/span
+
+KEY IDEA
+Keep channel order identical for all arrays.
+Copy averaged values before next acquisition,
+because the driver's output arrays are reused.
+Validation helpers are omitted here.

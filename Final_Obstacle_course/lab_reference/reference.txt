@@ -1,0 +1,1142 @@
+@@ 00_INDEX
+ROMI LAB ALGORITHM INDEX
+Simplified pseudocode, not runnable code.
+Find a topic below, then open its document.
+
+SYSTEM CONNECTIONS
+main -> constructs hardware, Shares, tasks
+button/user -> course or maneuver requests
+course -> maneuver -> left/right motor tasks
+motor task -> PI -> driver -> wheels
+wheels -> encoder -> motor feedback
+line sensor -> sensor task -> maneuver
+IMU -> IMU task -> maneuver
+Shares carry values between tasks.
+Each task does one step, then yields.
+
+FIND AN ALGORITHM
+PWM and direction: driver
+Quadrature, wraparound, velocity: encoder
+P / trapezoidal integral: PIDcontroler
+Discrete PI / anti-windup: discrete_pi
+State estimation / matrix update: observer
+Speed feedback / units / logging: taskmotor
+ADC averaging / centroid: line_sensor
+Sensor publication: tasksensor, taskimu
+I2C / byte buffers / bit fields: IMU
+Heading / line follow / lane change: taskmaneuver
+Course sequencing / distance: taskcourse
+Button debounce: taskbutton
+Interrupt debounce / latch: taskbump
+Serial input / number buffer: taskuser
+Shared variables: tshare
+Request and completion protocol: maneuver_request
+Startup / scheduling / calibration: main
+Calibration storage: line_calibration, IMU_calibration
+Step response experiment: taskbaseline
+PC serial / CSV / plots: new_auto_plotter
+Raw sensor wiring test: sensor_test
+Terminal bars: bar_graph_sensor, sensor_bar_graph
+
+CONVENTIONS
+dt = elapsed seconds; counts = encoder edges
+wheel speed: rad/s; wheel distance: cm
+line position: mm; heading: degrees
+clamp(x, lo, hi) = limit x to that interval
+wrap180(a) = (a + 180) mod 360 - 180
+Yield = give scheduler control until next turn.
+Branches for completing a task remain.
+Validation, exceptions, stale-data checks,
+timeouts and debug output are omitted.
+
+MEMORY BUFFERS
+line_sensor: repeated ADC sample arrays
+IMU: reusable I2C byte array
+main/taskmotor: motor test sample arrays
+taskbaseline: baseline sample arrays
+taskuser: numeric input and pending output
+new_auto_plotter: partial serial lines
+observer: current and next state arrays
+
+SOURCE SCOPE
+One matching document per root Python file.
+These notes summarize the current source.
+PIDcontroler implements P and I; its D and
+feedforward calculations are not active.
+sensor_bar_graph is an unfinished adapter.
+Several taskcourse states are placeholders.
+
+@@ driver
+MOTOR DRIVER: PWM AND DIRECTION
+IN: signed effort percent
+OUT: direction pin and PWM duty
+CONNECT: taskmotor -> driver -> motor
+
+INITIALIZE
+Set sleep pin LOW: motor disabled.
+Configure direction output.
+Store PWM timer channel.
+Set duty to zero.
+
+SET_EFFORT(effort)
+  effort = clamp(effort, -100, 100)
+  if effort >= 0: direction pin = HIGH
+  else: direction pin = LOW
+  PWM duty = abs(effort)
+
+ENABLE
+  Set duty to zero.
+  Set sleep pin HIGH.
+DISABLE
+  Set sleep pin LOW.
+
+KEY IDEA
+Sign chooses direction; magnitude sets duty.
+PWM frequency comes from main, not effort.
+taskmotor converts requested voltage to duty.
+
+PWM CHANNEL SYNTAX
+pwm = Timer(4, freq=20000).channel(
+    1, mode=Timer.PWM, pin=pwm_pin)
+pwm.pulse_width_percent(abs(effort))
+# Timer/channel/pin must match board wiring.
+
+@@ encoder
+ENCODER: POSITION AND VELOCITY
+IN: quadrature A/B signals, elapsed time
+OUT: accumulated counts, counts/second
+CONNECT: wheel -> encoder -> taskmotor
+
+INITIALIZE
+Configure timer CH1 and CH2 as ENC_AB.
+Save current counter and time.
+position = 0
+
+UPDATE
+  now = ticks_us()
+  dt_us = ticks_diff(now, previous_time)
+  count = timer.counter()
+  delta = count - previous_count
+  range = timer.period() + 1
+
+  if delta < -range/2: delta += range
+  if delta >  range/2: delta -= range
+
+  position += delta
+  velocity = delta * 1000000 / dt_us
+  previous_count = count
+  previous_time = now
+
+ZERO
+  position = 0
+  previous_count = timer.counter()
+  previous_time = ticks_us()
+
+KEY IDEA
+Hardware counts edges while Python runs.
+Wrap correction assumes movement between
+updates is less than half the count range.
+taskmotor converts counts to rad and cm.
+
+TIMER CHANNEL SYNTAX
+tim.channel(1, pin=chA, mode=tim.ENC_AB)
+tim.channel(2, pin=chB, mode=tim.ENC_AB)
+count = tim.counter()
+dt = ticks_diff(now, previous_time)
+
+@@ discrete_pi
+DISCRETE PI: FIXED SAMPLE PERIOD
+IN: target, feedback, applied voltage
+OUT: requested voltage
+CONNECT: taskmotor -> PI -> motor driver
+
+SETUP
+  Ki_sample = Ki_continuous * sample_seconds
+  sum_error = 0
+
+NEXT_OUTPUT(target, measured)
+  error = target - measured
+  requested = Kp*error + Ki_sample*sum_error
+  return requested
+
+AFTER MOTOR VOLTAGE IS LIMITED
+  residual = requested - applied_voltage
+  if residual*error <= 0:
+    sum_error += error
+
+RESET
+  sum_error = 0
+  error = 0
+  requested = 0
+
+KEY IDEA
+Integral uses the previous accumulated sum.
+The update pauses if saturation and error
+would push the controller farther into saturation.
+dt is already included in Ki_sample.
+
+@@ PIDcontroler
+P / PI CONTROL WITH MEASURED dt
+IN: target and measured value
+OUT: controller command (motor voltage here)
+CONNECT: taskmotor/taskbaseline -> controller
+
+INITIALIZE OR RESET
+  First sample has dt = 0.
+  integral = 0
+  previous_error = first error
+
+NEXT_OUTPUT
+  error = target - measured
+  dt = elapsed microseconds / 1000000
+  integral += (error + previous_error)*dt/2
+  output = 0
+  if P enabled: output += Kp*error
+  if I enabled: output += Ki*integral
+  previous_error = error
+  previous_time = now
+  return output
+
+ON_TARGET(tolerance)
+  return abs(error) <= abs(tolerance)
+
+KEY IDEA
+P reacts to current error.
+I accumulates error using trapezoidal area.
+This source stores Kd and feedforward gain,
+but does not calculate D or feedforward.
+Output gain/bias setters only store values.
+Voltage limiting happens in taskmotor.
+
+@@ observer
+OBSERVER: ESTIMATE MOTOR STATE
+IN: encoder angle and applied motor voltage
+OUT: estimated wheel velocity
+CONNECT: taskmotor -> observer -> feedback
+
+STATE AND INPUT
+  x = [velocity, position, disturbance]
+  w = [applied_voltage, measured_position]
+  Ao, Bo = designed discrete model matrices
+  sample period = 20 ms
+
+NEXT_ESTIMATE(position, voltage)
+  w = [voltage, position]
+  x_next = Ao*x + Bo*w
+  swap x and x_next buffers
+  return x[0]
+
+MATRIX MULTIPLICATION BY LOOPS
+  for each state row i:
+    value = 0
+    for each state j: value += Ao[i,j]*x[j]
+    for each input j: value += Bo[i,j]*w[j]
+    x_next[i] = value
+
+RESET AT REST
+  x = [0, current_encoder_position, 0]
+  copy x to next-state buffer
+
+KEY IDEA
+Calculate ALL next states before replacing x.
+Use actual limited voltage as the input.
+Model matrices must match sample period.
+Co is identity and Do is zero in this source.
+
+BUFFER SWAP
+self.x, self.x_next = self.x_next, self.x
+# Reuse storage after all rows are computed.
+
+@@ line_sensor
+LINE SENSOR: ADC TO LINE POSITION
+IN: 13 analog channels; black/white calibration
+OUT: centroid in mm and surface flags
+CONNECT: ADC -> LineSensor -> TaskSensor
+
+SETUP AND BUFFERS
+  Create one ADC per channel.
+  Allocate N-sample integer array per ADC.
+  Allocate average and weight arrays.
+  Set acquisition timer sample frequency.
+  Store each sensor lateral position in mm.
+
+READ_AVERAGES
+  Timer-paced ADC fills sample buffers.
+  for each sensor i:
+    average[i] = sum(samples[i])/N
+
+CALIBRATION
+  Record white[i] and black[i].
+  span[i] = black[i] - white[i]
+
+READ_WEIGHTS
+  Read averages.
+  for each sensor i:
+    weight[i] = (average[i]-white[i])/span[i]
+    weight[i] = clamp(weight[i], 0, 1)
+  total = sum(weight)
+
+CLASSIFY AND LOCATE LINE
+  all_black = all weights >= 0.8
+  white_background = all weights <= 0.2
+  line_detected = not all_black AND
+                  any weight >= 0.5
+  if no line: return None
+  centroid = sum(position[i]*weight[i])/total
+  return centroid
+
+KEY IDEA
+0 = white; 1 = black after normalization.
+Centroid is a weighted average of positions.
+Positive position is toward robot's left.
+Arrays are reused on every reading.
+
+BUFFER CODE
+buffers = tuple(
+    array('H', [0]*sample_count)
+    for _ in range(13))
+ADC.read_timed_multi(adcs, buffers, timer)
+for i, buf in enumerate(buffers):
+    averages[i] = sum(buf)/sample_count
+# 'H' = unsigned short; 'f' = float.
+
+@@ tasksensor
+SENSOR TASK: PUBLISH LINE DATA
+IN: enable flag and LineSensor object
+OUT: shared sensor_data dictionary
+CONNECT: line_sensor -> tasksensor -> maneuver/course
+
+STATE FLOW
+  IDLE -> READ when sensor_flag is true
+  READ -> IDLE when sensor_flag is false
+
+EACH READ TURN
+  centroid = line_sensor.read_centroid()
+  Publish centroid as sensor_data['line'].
+  Publish all_black, white_background,
+          and line_detected flags.
+  Publish measurement timestamp in us.
+  yield
+
+WHEN DISABLED
+  Clear line position and timestamp.
+  Set line_detected false.
+  yield
+
+KEY IDEA
+Driver performs sampling and math.
+Task decides when to acquire and publish.
+Course uses markers; maneuver uses position.
+
+@@ IMU
+IMU DRIVER: I2C REGISTERS TO NUMBERS
+IN: BNO055 register bytes
+OUT: heading, Euler angles, yaw rate
+CONNECT: IMU -> taskimu -> maneuver/course
+
+INITIALIZE
+  Create I2C controller at 400 kHz.
+  Allocate reusable 22-byte buffer.
+  Select register page zero.
+  Enter configuration mode.
+  Select degrees and degrees/second.
+  Set axis mapping.
+  Enter fusion mode 0x08.
+
+BUFFER AND REGISTER CODE
+def __init__(self, i2c):
+    self._i2c = i2c
+    self._buf = bytearray(22)
+
+# reg = (address, struct format)
+def _read_reg(self, reg):
+    length = calcsize(reg[1])
+    buf = memoryview(self._buf)[:length]
+    self._i2c.mem_read(
+        buf, self.DEV_ADDR, reg[0])
+    return unpack_from(reg[1], buf)
+
+def _write_reg(self, reg, value):
+    data = pack(reg[1], value)
+    self._i2c.mem_write(
+        data, self.DEV_ADDR, reg[0])
+
+def euler(self):
+    head, roll, pitch = self._read_reg(
+        BNO055.reg.EUL_DATA_ALL)
+    return (head/16, roll/16, pitch/16)
+
+CONVERSIONS
+  heading_deg = signed16(0x1A)/16
+  yaw_deg_s = signed16(0x18)/16
+  heading, roll, pitch = three words /16
+
+CALIBRATION STATUS BIT FIELDS
+  system = (status >> 6) & 0b11
+  gyro   = (status >> 4) & 0b11
+  accel  = (status >> 2) & 0b11
+  mag    = status & 0b11
+  Each level is 0..3; 3 is fully calibrated.
+
+PROFILE READ / WRITE
+  Save operating mode.
+  Enter configuration mode.
+  Read/write 22 bytes starting at 0x55.
+  Restore operating mode.
+
+KEY IDEA
+memoryview shares buffer storage, not a copy.
+Register format determines byte order and sign.
+
+STRUCT AND BIT SYNTAX
+'<' = little endian; 'h' = signed 16-bit.
+'<hhh' = three signed words, six bytes.
+Shift moves desired bits to the right end.
+& 0b11 keeps only the lowest two bits.
+bytearray(22) allocates 22 zero bytes.
+memoryview uses those same bytes.
+
+@@ taskimu
+IMU TASK: PUBLISH HEADING AND YAW RATE
+IN: IMU driver and enable flag
+OUT: shared IMU tuple
+CONNECT: IMU -> TaskImu -> maneuver/course
+
+STATE FLOW
+  IDLE -> READ when imu_flag is true
+  READ -> IDLE when imu_flag is false
+
+EACH READ TURN
+  heading_deg = imu.heading()
+  yaw_deg_s = imu.read_gyro_z()
+  yaw_rad_s = yaw_deg_s*pi/180
+  sensor_data['imu'] =
+    (heading_deg, yaw_rad_s, timestamp_ms)
+  yield
+
+WHEN DISABLED
+  sensor_data['imu'] = None
+  yield
+
+KEY IDEA
+Publish a whole measurement tuple together.
+Heading is an angle; yaw rate is angular speed.
+
+@@ IMU_calibration
+IMU CALIBRATION: SAVE AND RESTORE
+IN: learned 22-byte profile and configuration
+OUT: calibration JSON / restored profile
+CONNECT: main <-> calibration file <-> IMU
+
+SAVE
+  calibration = {
+    version: 1,
+    config: sensor identity, mode, axis mapping,
+    profile: list of 22 calibration bytes
+  }
+  Write dictionary to JSON file.
+
+LOAD
+  Read dictionary from JSON file.
+  Convert stored profile list to bytes.
+  main passes bytes to IMU profile writer.
+
+KEY IDEA
+This file stores calibration; main conducts it.
+JSON stores byte values as an ordinary list.
+Profile includes learned offsets/settings.
+Validation helpers are omitted here.
+
+@@ line_calibration
+LINE CALIBRATION: SAVE AND RESTORE
+IN: channel order, black and white averages
+OUT: JSON calibration dictionary
+CONNECT: main <-> file -> LineSensor
+
+COLLECT IN MAIN
+  Place all sensors over black; read averages.
+  Place all sensors over white; read averages.
+  calibration = {
+    channels: sensor order,
+    black: black averages,
+    white: white averages
+  }
+
+SAVE
+  Write calibration dictionary as JSON.
+
+LOAD
+  Read JSON dictionary.
+  Pass dictionary to sensor.set_calibration().
+
+USED BY LINE SENSOR
+  span = black - white
+  weight = (reading - white)/span
+
+KEY IDEA
+Keep channel order identical for all arrays.
+Copy averaged values before next acquisition,
+because the driver's output arrays are reused.
+Validation helpers are omitted here.
+
+@@ taskmotor
+MOTOR TASK: CLOSED-LOOP WHEEL SPEED
+IN: mode, target, encoder, battery voltage
+OUT: motor PWM, shared speed and position
+CONNECT: maneuver -> taskmotor -> driver
+FEEDBACK: encoder / observer -> controller
+
+EACH SCHEDULED TURN (20 ms)
+  Update encoder feedback.
+  Execute current mode or experiment step.
+  yield
+
+FEEDBACK AND UNIT CONVERSION
+  scale = 2*pi / counts_per_wheel_revolution
+  angle_rad = encoder_sign * counts * scale
+  speed_rad_s = encoder_sign * counts_s * scale
+  distance_cm = angle_rad * wheel_radius_cm
+  Publish speed and distance in Shares.
+
+MODES
+  duty: directly apply signed duty percent
+  rad/s: run velocity controller on target
+  cm/s: target_rad_s = target_cm_s / radius_cm
+        then run same velocity controller
+  stop: effort = 0; disable motor
+  mode change: return to IDLE, prepare next mode
+
+CONTROL_VELOCITY(target_rad_s)
+  feedback = encoder speed OR observer velocity
+  requested_V = PI.next_output(target, feedback)
+  voltage = clamp(requested_V, -battery, battery)
+  duty = 100*voltage/battery
+  applied_effort = driver.set_effort(duty*driver_sign)
+  applied_V = applied_effort/driver_sign*battery/100
+  Update discrete PI integral if that PI is used.
+  Advance observer with angle and applied_V.
+
+START / CHANGE MODE
+  Reset observer to current angle at rest.
+  Set controller gain and reset integral.
+  Enable motor.
+
+STEP-RESPONSE EXPERIMENT
+  Stop both motors; wait until both settle.
+  Reset both controllers and observers.
+  Set a common future start time.
+  Drive both wheels at the requested speed.
+  For selected wheel, record each sample:
+    time, setpoint, encoder speed,
+    observer speed, applied voltage
+  After test duration: stop both motors.
+  Publish completion for later serial export.
+
+KEY IDEA
+Control output is voltage; driver input is percent.
+Test arrays are preallocated by main.
+Source logs the observer estimate before its
+next update, alongside current encoder speed.
+
+@@ taskmaneuver
+MANEUVER TASK: ROBOT MOTION ALGORITHMS
+IN: request, line position, IMU, wheel positions
+OUT: left/right speed targets and completion
+CONNECT: course/user -> maneuver -> taskmotor
+
+REQUEST STATE MACHINE
+  IDLE: accept a new request_id.
+  Copy mode, speed, distance, angle, omega.
+  Select LINE / LANE / DRIVE / TURN / STOP.
+  Publish status 'running'.
+  Each turn: execute one motion step; yield.
+  On completion: publish matching ID + 'complete'.
+
+LINE FOLLOW
+  base = requested wheel speed (rad/s)
+  correction = 0.5 * clamp(line_mm/24, -1, 1)
+  left  = base*(1-correction)
+  right = base*(1+correction)
+  Over an all-black marker: left = right = base
+  Write wheel targets to Shares.
+
+DRIVE STRAIGHT / REVERSE
+  Save initial IMU heading as heading_ref.
+  base = requested speed; reverse uses -abs(base)
+  error = wrap180(heading_ref-current_heading)
+  correction = 0.05*error
+  limit = min(0.5, abs(base))
+  correction = clamp(correction, -limit, limit)
+  correction *= -1  (source sign convention)
+  left = base-correction
+  right = base+correction
+  Course monitors distance and requests stop.
+
+TURN TO ABSOLUTE HEADING
+  error = wrap180(target_heading-current_heading)
+  if abs(error) <= 3 degrees:
+    Stop; publish complete; return to IDLE.
+  else:
+    turn = clamp(0.1*error, -max_speed, max_speed)
+    turn *= -1  (source sign convention)
+    left = -turn; right = turn
+
+LANE CHANGE: TWO OPPOSITE CURVES
+  Save initial heading and center position.
+  side_distance = 0; direction = -1
+  center = (left_distance + right_distance)/2
+  theta = wrap180(heading-initial_heading)
+  side_distance += sin(theta*pi/180)*delta_center
+  At abs(side_distance) >= lane_distance/2:
+    Reverse direction ONCE.
+  left = base*(1-0.2*direction)
+  right = base*(1+0.2*direction)
+  After reversal, when abs(theta) <= 3 degrees:
+    Set equal forward speeds; publish complete.
+
+STOP
+  Set both targets to zero, mode 'stop'.
+  Publish complete and return to IDLE.
+
+KEY IDEA
+Heading wrap chooses the shortest signed angle.
+Wheel targets are rad/s, not PWM percent.
+Distance requests are stored; course controls
+drive-distance completion in current source.
+Source lane-change direction starts at -1.
+
+ROTATION HELPER (AS WRITTEN)
+  v_cm = requested_speed * wheel_radius
+  left_cm  = v_cm - omega*TRACK_WIDTH
+  right_cm = v_cm + omega*TRACK_WIDTH
+  Divide each by wheel_radius for rad/s.
+  Standard kinematics uses half wheel spacing
+  as this multiplier; check variable convention.
+
+@@ taskcourse
+COURSE TASK: SEQUENCE SIMPLE MANEUVERS
+IN: start, wheel distance, line markers, status
+OUT: numbered maneuver requests
+CONNECT: button/user -> course -> maneuver
+
+ENTER_STATE(new_state)
+  Save starting wheel positions and time.
+  Save heading; substate = 0; first_run = true.
+
+REQUEST(mode, speed, angle, distance)
+  Fill request fields.
+  Increment request_id LAST.
+  A new ID tells maneuver to accept the command.
+
+DISTANCE AND COMPLETION
+  traveled = ((left-left_start)
+            + (right-right_start))/2
+  complete = status.ID == request_id AND
+             status.status == 'complete'
+
+COURSE STATE FLOW
+  IDLE: wait for start and selected track.
+  PRE_LANE: line follow for 40 cm.
+  LANE_CHANGE: request lane change; await complete.
+  GARAGE_APPROACH: follow line, acquire it,
+                   then detect white background.
+  GARAGE_ENTRY: straight 12.5 cm, then stop.
+
+GARAGE_TRAVERSE SUBSTATES
+  Turn to EAST (180 degrees); await complete.
+  Drive toward wall until wall-contact event.
+  Stop; await complete.
+  Reverse 10 cm; stop; await complete.
+  Turn to NORTH (90 degrees); await complete.
+  Enter GARAGE_EXIT.
+
+GARAGE_EXIT
+  Drive straight until line is detected.
+  Switch to line following.
+  At all-black marker: enter CUP_MOVE.
+
+CUP_MOVE SUBSTATES
+  Turn WEST (0 degrees).
+  Drive forward 40 cm; stop.
+  Reverse 40 cm; stop.
+  Turn NORTH (90 degrees).
+  Drive forward 12.5 cm; stop.
+  Turn EAST (180 degrees).
+  Enter FINISHED.
+
+OTHER STATES IN SOURCE
+  TEST: request straight drive at 4 rad/s.
+  LOOP halves, SLALOM approach, SLALOM,
+  REVERSE_PARK, VICTORY, FINISHED:
+    placeholders; no implemented motion logic.
+
+KEY IDEA
+Issue a request once on state entry.
+Poll progress on later turns, then yield.
+Distance exit is evaluated by course.
+Wall-contact routing is expected by course;
+the current taskbump file only implements
+the general bump stop latch.
+
+@@ taskbutton
+BUTTON TASK: NONBLOCKING DEBOUNCE
+IN: button pin and elapsed milliseconds
+OUT: start event or stop request
+CONNECT: button -> course
+
+POLL STATE
+  Read pin.
+  If different from stable level:
+    candidate = pin level
+    candidate_start = now
+    state = DEBOUNCE
+
+DEBOUNCE STATE
+  If pin differs from candidate:
+    candidate = pin level
+    candidate_start = now
+  Else if candidate stayed steady for 20 ms:
+    stable = candidate
+    On release: arm next press.
+    On armed press:
+      If course running: request stop.
+      Else: publish start event.
+    state = POLL
+  yield after each turn
+
+LONG HOLD TO RESET BUMP LATCH
+  With contacts released, hold button 2 seconds.
+  Clear bump latch; keep course stopped.
+  Require release before another start press.
+
+KEY IDEA
+Elapsed-time checks replace blocking sleep.
+A press is an event; held level is a state.
+Debouncing is the core algorithm here.
+
+@@ taskbump
+BUMP TASK: INTERRUPT AND DEBOUNCE
+IN: two active-low switches on PC8 and PC9
+OUT: current bump status and latched stop
+CONNECT: pin interrupt -> shared latch -> motors
+
+SETUP
+  Configure input pull-ups.
+  Allocate pressed-state array and two masks.
+  Register rising/falling-edge callbacks.
+
+EDGE CALLBACK(line)
+  Set line's bit in current debounce mask.
+  Disable that line's interrupt temporarily.
+  pressed[line] = (pin level == LOW)
+  If pressed: stop_latch = true
+
+PERIODIC TASK
+  reenable_mask = previous_mask
+  previous_mask = current_mask
+  current_mask = 0
+  For each marked line in reenable_mask:
+    Reenable interrupt and reread pin.
+  bump_status = any switch pressed
+  If bumped: latch stop true.
+  yield
+
+RESET
+  Read physical switches.
+  Once both released: clear bump and stop latch.
+
+KEY IDEA
+bit = 1 << line; set with mask OR bit.
+Test a bit with mask AND bit.
+Current level clears on release; latch persists.
+Keep interrupt work short and reuse arrays.
+Mask exchange is atomic in the source.
+
+CALLBACK REGISTRATION
+self._db_mask = array('H', [0, 0])
+self._pressed = array('B', [0]*16)
+pin = Pin('PC8', Pin.IN, Pin.PULL_UP)
+line = pin.pin()
+self._pins[line] = pin
+self._callbacks[line] = ExtInt(
+    pin, ExtInt.IRQ_RISING_FALLING,
+    Pin.PULL_UP, self._callback)
+# Repeat setup for PC9.
+# Pass method WITHOUT parentheses.
+
+CALLBACK CODE
+ def _callback(self, line):
+    self._db_mask[0] |= 1 << line
+    self._callbacks[line].disable()
+    self._pressed[line] = (
+        self._pins[line].value() == 0)
+    if self._pressed[line]:
+        self.estop_latch.value = True
+
+ATOMIC MASK EXCHANGE IN TASK
+irq_state = disable_irq()
+reenable = self._db_mask[1]
+self._db_mask[1] = self._db_mask[0]
+self._db_mask[0] = 0
+enable_irq(irq_state)
+for line in self._callbacks:
+    if reenable & (1 << line):
+        self._callbacks[line].enable()
+        # Resample pin and publish status.
+
+BIT OPERATION PATTERNS
+bit = 1 << line  # choose bit position
+mask |= bit      # set bit; keep other bits
+mask & bit       # test bit
+mask &= ~bit     # clear bit (general pattern)
+# Short callback; no growing lists in ISR.
+# Protect memory shared by task and ISR.
+
+@@ taskuser
+USER TASK: SERIAL COMMAND STATE MACHINE
+IN: USB serial characters
+OUT: settings, start flags, motion requests
+CONNECT: terminal -> TaskUser -> shared commands
+
+STATE FLOW
+  WAIT_COMMAND -> PROCESS_COMMAND
+  Numeric command -> READ_NUMBER -> APPLY_NUMBER
+  Return to WAIT_COMMAND; yield each turn.
+
+COMMAND FUNDAMENTALS
+  c: select course; publish start event
+  t: select test track; publish start event
+  w: enable sensor; request line follow
+  l: enable IMU; request lane change
+  f/r: enable IMU; request forward/reverse drive
+  g: enter absolute heading
+  a: request turn to entered heading
+  v: enter wheel-speed setpoint
+  p: enter proportional gain
+  s: publish stop and disable motion flags
+  e: request application exit
+  h/q/i: display help, status, or IMU
+
+NUMERIC INPUT BUFFER
+  buffer = empty list
+  On digit, sign or decimal point: append char.
+  On backspace: remove last char.
+  On Enter:
+    value = float(join(buffer))
+    Store in selected setting Share.
+    Clear buffer; return to WAIT_COMMAND.
+
+PUBLISH MANEUVER
+  Store mode, speed, distance, angle, omega.
+  Increment request_id after all fields.
+
+DATA EXPORT
+  Read recorded rows from motor test buffer.
+  Send header, configuration, column names.
+  Send samples, then footer and ready message.
+  Track row index and pending unsent bytes.
+
+KEY IDEA
+Parse a number only after Enter.
+Shared settings connect UI to other tasks.
+Export is separate from timed data collection.
+
+@@ taskbaseline
+BASELINE TEST: STEP RESPONSE
+IN: speed setpoint, gains, encoders
+OUT: timestamped samples and serial data
+CONNECT: controller + motors -> buffers -> PC
+
+SETUP
+  Allocate time, setpoint, speed, voltage arrays.
+  capacity = duration_ms/period_ms + spare slots
+  state = IDLE
+
+START
+  Stop motors; reset controllers.
+  Clear sample count; state = SETTLING.
+
+SETTLING
+  Read encoder speeds on each sample period.
+  After 0.5 seconds and wheels near rest:
+    Enable both motors; reset controllers.
+    Save start time; state = RUNNING.
+
+RUNNING: EACH SAMPLE PERIOD
+  For each wheel:
+    speed = signed counts_s * 2*pi/counts_per_rev
+    V = controller(target_speed, speed)
+    V = clamp(V, -voltage_limit, voltage_limit)
+    duty = driver_sign * 100*V/battery_voltage
+    Apply duty.
+  Store selected wheel's time, target, speed, V.
+  Increment sample index.
+  At duration: stop motors; state = EXPORTING.
+
+EXPORTING
+  Send configuration and CSV column names.
+  Send stored samples in order.
+  Send end and ready messages; state = IDLE.
+
+KEY IDEA
+Both wheels run; one wheel's data is selected.
+Record first, transmit after the experiment.
+
+@@ main
+MAIN: CONNECT AND SCHEDULE THE ROBOT
+IN: hardware configuration and saved calibration
+OUT: cooperating task objects
+
+STARTUP
+  Create left/right PWM at 20 kHz (timers 4,1).
+  Create Motor objects with direction/sleep pins.
+  Create encoder timers 2,3; period = 65535.
+  Create Encoder objects with A/B pins.
+  Create LineSensor with ADC timer 6.
+  Create IMU on I2C bus 2.
+  Load or measure line and IMU calibration.
+
+SHARED MEMORY
+  Create Shares for modes, targets, positions,
+  velocities, flags, requests and statuses.
+  Allocate left/right test arrays once.
+  Test capacity = 2000/MOTOR_PERIOD_MS + 2.
+  Create P/PI controllers and motor tasks.
+  Give both motor tasks one experiment object.
+  Create maneuver, course, sensor, IMU,
+  button, bump and user tasks.
+
+SCHEDULE
+  Button: 5 ms, priority 2
+  User: 10 ms, priority 2
+  Bump: 30 ms, priority 2
+  Motors: 20 ms, priority 1
+  Line sensor and IMU: 20 ms, priority 1
+  Maneuver and course: 30 ms, priority 1
+  Repeat: scheduler advances a ready generator.
+  On exit: disable motors and bump interrupts.
+
+LINE CALIBRATION
+  Load saved black/white values OR:
+    Measure each sensor over black and white.
+  Apply endpoints and save JSON.
+
+IMU CALIBRATION
+  Load saved profile OR:
+    Calibrate gyro at rest and accelerometer
+    in six orientations until levels reach 3.
+    Read learned profile and save JSON.
+  Restore learned profile to sensor.
+
+KEY IDEA
+One hardware setup; many short task steps.
+Shares connect objects without duplicating them.
+yield lets other tasks run; no long task loops.
+
+SCHEDULER GENERATOR SYNTAX
+motor_generator = motor_task.run()
+cotask.task_list.append(cotask.Task(
+    motor_generator, period=20, priority=1))
+while running:
+    cotask.task_list.pri_sched()
+# A task's run() contains yield inside a loop.
+# Scheduler resumes that generator each turn.
+
+@@ maneuver_request
+MANEUVER REQUEST: SHARED MESSAGE FORMAT
+IN: course or user commands
+OUT: a command read by TaskManeuver
+
+FIELDS
+  request_id: unique increasing command number
+  mode: line follow, lane change, stop,
+        blind drive, reverse drive, angle point
+  speed: requested wheel speed in rad/s
+  distance: requested distance in cm
+  angle: absolute heading in degrees
+  omega: rotation parameter
+
+PUBLISH
+  Fill all motion fields.
+  Increment request_id LAST.
+
+CONSUME
+  If ID differs from active ID:
+    Copy fields; choose maneuver state.
+    Publish {ID, status: running}.
+  On completion publish {ID, status: complete}.
+
+KEY IDEA
+An unchanged ID means the same request.
+Match completion ID to the request you sent.
+Current maneuver drive states do not enforce
+distance; course watches encoder displacement.
+TypedDict in Python describes message fields.
+
+@@ tshare
+SHARE: PASS VALUES BETWEEN TASKS
+IN: value written by one task
+OUT: latest value read by another task
+
+CREATE
+  target = Share(initial_value)
+
+WRITE
+  target.set(new_value)
+  Conceptually: target.value = new_value
+
+READ
+  value = target.value
+
+EXAMPLE CONNECTION
+  Maneuver writes left_target.set(left_speed).
+  Left motor reads left_target.value.
+  Motor writes left_position_cm.set(distance).
+  Course reads left_position_cm.value.
+
+KEY IDEA
+Pass the SAME Share object to both tasks.
+A Share holds the latest value, not a queue.
+A dictionary Share can hold several fields.
+force_set replaces value, optionally its type.
+Type checks are omitted in this pseudocode.
+
+@@ sensor_test
+RAW SENSOR WIRING TEST
+IN: 13 ADC channels
+OUT: printed channel readings
+Standalone utility; not a scheduled task.
+
+SETUP
+  Keep motors disabled.
+  Create ADC object for each sensor pin.
+
+REPEAT
+  readings = empty list
+  For each ADC:
+    Read 10 samples.
+    average = sum(samples)/10
+    Append average to readings.
+  Print channel number and average for all 13.
+  Wait 500 ms.
+
+KEY IDEA
+Simple repeated reads verify wiring and contrast.
+Uses ordinary ADC reads rather than the
+timer-paced multi-channel acquisition driver.
+
+@@ bar_graph_sensor
+TERMINAL BAR GRAPH: SENSOR VALUES
+IN: 13 averaged ADC readings
+OUT: repeatedly refreshed terminal bars
+CONNECT: LineSensor -> USB terminal
+
+SETUP
+  Keep motors disabled.
+  Create LineSensor with ADC timer 6.
+  Bind read_values = sensor.read_averages.
+
+MAKE_FRAME(values)
+  For each channel:
+    bar_length = int(36*value/4095)
+    row = channel + value + '#' repeated bar_length
+  Combine rows as one terminal frame.
+
+DISPLAY LOOP
+  Clear terminal once.
+  Until user enters q:
+    values = read_values()
+    Move cursor home; replace old rows.
+    Write new frame.
+    Wait 100 ms.
+
+KEY IDEA
+Function reference read_values lets display
+code call the acquisition method repeatedly.
+Display refresh and ADC sample rate differ.
+
+FUNCTION REFERENCE VS CALL
+read_values = sensor.read_averages
+# Save method without calling it.
+values = read_values()
+# Parentheses call saved method now.
+
+@@ sensor_bar_graph
+TERMINAL BAR GRAPH: GENERIC ADAPTER
+IN: a function returning 13 readings
+OUT: channel values and horizontal bars
+Standalone display template.
+
+DISPLAY ALGORITHM
+  For each channel:
+    bar_length = int(36*reading/4095)
+    Build label + value + repeated '#' characters.
+  Combine rows into a terminal frame.
+  Repeat until q:
+    Acquire new readings.
+    Move cursor home and redraw frame.
+    Wait for display refresh interval.
+
+ADAPTER CONNECTION
+  Construct a configured LineSensor.
+  Bind its read_averages method as read_values.
+  Pass read_values and channel order to display.
+
+KEY IDEA
+The source main() is an unfinished adapter:
+its empty PINS and read_flat call need setup.
+bar_graph_sensor contains the concrete version.
+
+@@ new_auto_plotter
+PC DATA COLLECTION AND PLOTTING
+IN: serial data from robot
+OUT: CSV files and plots on computer
+CONNECT: USB -> byte buffer -> rows -> plots
+
+LINE READER BUFFER
+  pending = bytearray()
+  Repeat:
+    If pending contains newline:
+      Extract bytes before first newline.
+      Remove that line from pending.
+      Decode bytes to text; return line.
+    Else append more serial bytes to pending.
+
+MOTOR EXPERIMENT FLOW
+  Open configured serial port.
+  For each configured trial:
+    Send velocity command and numeric value.
+    Send gain command and numeric value.
+    Send selected motor's test command.
+    Wait for dataset header.
+    Read metadata, configuration and columns.
+    Until footer: parse CSV row; store and save.
+    Wait for ready message.
+    Convert time_us to seconds.
+    Plot target, encoder speed, observer speed.
+    Plot applied motor voltage.
+    Save plot image.
+
+LINE DATA MODE
+  Collect timestamp and line centroid rows.
+  Save CSV.
+  Convert timestamps to seconds.
+  Plot centroid_mm versus time.
+
+KEY IDEA
+Serial reads can contain partial lines.
+Keep leftovers for the next read.
+This PC utility is separate from robot tasks.
+Its trial commands assume a motor-test UI;
+current taskuser l/r commands request motions,
+so the source interfaces need alignment before
+using this utility for live motor trials.
+
+BYTE BUFFER SYNTAX
+self.pending = bytearray()
+self.pending.extend(serial.readline())
+newline = self.pending.find(b'\n')
+# Once newline exists:
+raw_line = self.pending[:newline]
+del self.pending[:newline+1]
+line = raw_line.decode().strip()
