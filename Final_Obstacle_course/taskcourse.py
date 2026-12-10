@@ -199,7 +199,7 @@ class TaskCourse:
                 
             elif self.state == self.PRE_LANE:
                 # go into line follow mode, may need to tune speeds
-                if self.first_run:
+                if self.first_run: #set by enter state
                     self.sensor_flag.set(True)
                     self.imu_flag.set(True)
                     self.request_maneuver("line follow", distance=40.0, speed=3.0)
@@ -217,18 +217,19 @@ class TaskCourse:
 
             elif self.state == self.GARAGE_APPROACH:
                 if self.first_run:
-                    self.garage_line_acquired = False
-                    self.sensor_flag.set(True)
+                    self.garage_line_acquired = False #all white memory (clear)
+                    self.sensor_flag.set(True) #enable sensor and imu updates
                     self.imu_flag.set(True)
                     self.request_maneuver("line follow", speed=self.APPROACH_SPEED)
-                    self.first_run = False
+                    self.first_run = False #clear first run so not repeated each pass
                 sensor_time = self.sensor_data.value.get("sensor_time_us")
+                #check if sensor timestamp exists, reading taken at or after garage entry, and is les than .25s
                 fresh = (sensor_time is not None
                          and ticks_diff(sensor_time, self.start_time) >= 0
                          and 0 <= ticks_diff(time.ticks_us(), sensor_time) <= 250_000)
-                if fresh:
+                if fresh: #if valid line reading
                     if self.sensor_data.value.get("line_detected", False):
-                        self.garage_line_acquired = True
+                        self.garage_line_acquired = True #detected set true for state
                     #get line follow after lane change before entering garage
                     if self.garage_line_acquired and self.sensor_data.value.get("white_background", False):
                         self.enter_state(self.GARAGE_ENTRY)
@@ -240,6 +241,7 @@ class TaskCourse:
                     self.first_run = False
                 elif self.first_run:
                     self.imu_flag.set(True)
+                    #ENTRY_CM = 12.5 cm ( may need to tune)
                     self.request_maneuver("blind drive", distance=self.ENTRY_CM,
                                           speed=self.ENTRY_SPEED)
                     self.first_run = False
@@ -253,37 +255,40 @@ class TaskCourse:
 
             elif self.state == self.GARAGE_TRAVERSE: #estop dissactivated in the garrage
                 if self.first_run:
-                    if not self.imu_ready():
+                    if not self.imu_ready(): #stop if no IMU data
                         self.enter_state(self.FAULT)
 
                     else:
-                        self.imu_flag.set(True)
-                        self.sensor_flag.set(False)
+                        self.imu_flag.set(True) #keep imu enabled
+                        self.sensor_flag.set(False) #dissable line sensor
 
                         self.request_maneuver(
                             "angle point",
-                            angle=self.EAST,
+                            angle=self.EAST,#TURN RIGHT
                             speed=self.TURN_SPEED,
                         )
                         self.begin_step(1)
                         self.first_run = False
 
+                #blind drive start substate
                 elif self.substate == 1 and self.maneuver_complete():
                     # #set flags for wall contact and estop wont work here
-                    self.wall_contact_event.set(False)
+                    self.wall_contact_event.set(False) #clear prev. wall contact events
                     self.wall_approach_active.set(True)
 
                     self.request_maneuver(
                         "blind drive",
                         speed=self.WALL_SPEED,
                     )
-                    self.begin_step(2)
+                    self.begin_step(2) #position at start of blind drive
 
+                #bump substate
                 elif self.substate == 2:
                     if self.wall_contact_event.value:
                         self.request_maneuver("stop")
                         self.begin_step(3)
 
+                #reverse substate
                 elif self.substate == 3 and self.maneuver_complete():
                     #this lets us still move after bump 
                     self.wall_approach_active.set(False)
@@ -294,11 +299,13 @@ class TaskCourse:
                     )
                     self.begin_step(4)
 
+                #check if backed up required amount
                 elif self.substate == 4:
                     if -self.displacement_cm() >= self.REVERSE_CM:
-                        self.request_maneuver("stop")
+                        self.request_maneuver("stop")#one true stop
                         self.begin_step(5)
 
+                #after stoping turn right (absolute heading)
                 elif self.substate == 5 and self.maneuver_complete():
                     self.request_maneuver(
                         "angle point",
