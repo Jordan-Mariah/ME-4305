@@ -4,13 +4,16 @@
 
 from array import array
 from pyb import Pin, ExtInt, disable_irq, enable_irq
+from tshare import Share
+from sensor_data import SensorData
 
 # Connect GND-R and GND-L to Nucleo ground. Inputs need pull-ups.
 
 
 class TaskBump:
-    def __init__(self, bump_status, debounce_ms=30):
+    def __init__(self, bump_status, sensor_data: Share, debounce_ms=30):
         self.bump_status = bump_status  # main: Share(False, bool)
+        self.sensor_data: SensorData = sensor_data.value
         self.debounce_ms = debounce_ms
         # One bit per EXTI line; [current cycle, previous cycle].
         self._db_mask = array("H", [0, 0])
@@ -52,6 +55,8 @@ class TaskBump:
 
     def _callback(self, isr_src):
         """runs when a pin changes state"""
+        if self.bump_status.value == False:
+            raise KeyboardInterrupt("Bump sensor triggered with estop mode active")
         self._db_mask[0] |= 1 << isr_src #set the bits 8 and 9 or bd mask
         self._callbacks[isr_src].disable()#dissable the interupt created in setup
         #re swich and check if pressed
@@ -62,7 +67,7 @@ class TaskBump:
         for line in self._pins:
             if self._pressed[line] == 1:
                 bumped = True #update bump status if either bump sensor pressed
-        self.bump_status.value = bumped
+        self.sensor_data["bump_flag"] = bumped
 
     def disable(self):
         """dissabel bump interupt objects"""

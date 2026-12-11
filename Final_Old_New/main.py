@@ -8,6 +8,7 @@ from taskuser import TaskUser
 from taskcourse import TaskCourse
 from tasksensor import TaskSensor
 from taskimu import TaskImu
+from taskbump import TaskBump
 from tshare import Share
 from time import ticks_ms, ticks_diff, sleep_ms
 from array import array
@@ -490,6 +491,11 @@ def main():
     task_imu = TaskImu(
         imu=imu,
         imu_flag=imu_flag,
+        sensor_data=sensor_data
+    )
+
+    task_bump = TaskBump(
+        bump_status=bump_status,
         sensor_data=sensor_data
     )
 
