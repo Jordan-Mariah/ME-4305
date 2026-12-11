@@ -8,6 +8,7 @@ from taskcourse import TaskCourse
 from math import pi, isfinite, sin, radians
 import line_sensor # Only for constant access. Maybe a better solution
 from maneuver_request import ManeuverRequest
+from sensor_data import SensorData
 from PIDcontroler import PID
 
 print("bingus") # ...dont ask...
@@ -59,11 +60,11 @@ class TaskManeuver:
         self.right_velocity = right_velocity
         self.left_position_cm = left_position_cm
         self.right_position_cm = right_position_cm
-        self.sensor_data = sensor_data
+        self.sensor_data: SensorData = sensor_data.value
         self.line_follow_flag = line_follow_flag
         self.lane_change_flag = lane_change_flag
         self.lane_change_dir = lane_change_dir
-        self.maneuver_request = maneuver_request #: ManueverRequest = maneuver_request.value
+        self.maneuver_request: ManeuverRequest = maneuver_request.value
         self.maneuver_status = maneuver_status
         self.following_target = following_target
         self.test_flags = test_flags
@@ -92,8 +93,8 @@ class TaskManeuver:
             # Interrupt the current action when a new valid request arrives.
             if ( #if there is a new request return to idle
                 self.state != self.S0_IDLE
-                and self.maneuver_request.value["request_id"] >= 0
-                and self.maneuver_request.value["request_id"]
+                and self.maneuver_request["request_id"] >= 0
+                and self.maneuver_request["request_id"]
                     != self.active_request_id
             ):
                 self.set_targets(0.0, 0.0, "stop")
@@ -103,7 +104,7 @@ class TaskManeuver:
             if self.state == self.S0_IDLE:
 
                 if self.update_requests(): #check if a new request id and updates requests
-                    imu = self.sensor_data.value.get("imu")
+                    imu = self.sensor_data["imu"]
 
                     if not self.mode: #no mode set in request
                         self.set_targets(0.0, 0.0, "stop")
@@ -143,7 +144,7 @@ class TaskManeuver:
             #follow line then go back to idle
             elif self.state == self.S2_FOLLOW_LINE:
                     # Get line displacement in cm. Center if no line detected TODO? handle line loss
-                    line_position = self.sensor_data.value.get("line")
+                    line_position = self.sensor_data["line"]
                     if line_position is None:
                         line_position = 0.0
 
@@ -173,7 +174,7 @@ class TaskManeuver:
                 
             # Control motors to do an on-the-spot rotation to point ROMI at a given angle. 
             elif self.state == self.S7_POINT_AT_ANGLE: #currently only configures absolute heading
-                imu = self.sensor_data.value.get("imu") #fresh imu data
+                imu = self.sensor_data["imu"] #fresh imu data
                 if imu is None:#check if available
                     self.set_targets(0.0, 0.0, "stop")
                     self.maneuver_status.set({
@@ -209,17 +210,17 @@ class TaskManeuver:
     def update_requests(self):
         """displacement, angle, and speed request for current course state"""
         if ( #accept new id
-            self.maneuver_request.value["request_id"] >= 0 
-            and self.maneuver_request.value["request_id"] != self.active_request_id
+            self.maneuver_request["request_id"] >= 0 
+            and self.maneuver_request["request_id"] != self.active_request_id
             ):
             #update request id
-            self.active_request_id = self.maneuver_request.value["request_id"]
+            self.active_request_id = self.maneuver_request["request_id"]
             #update request values if new id
-            self.starting_displacement = self.maneuver_request.value["distance"]
-            self.starting_angle = self.maneuver_request.value["angle"]
-            self.starting_speed = self.maneuver_request.value["speed"]
-            self.starting_omega = self.maneuver_request.value["omega"]
-            self.mode:str = self.maneuver_request.value["mode"]
+            self.starting_displacement = self.maneuver_request["distance"]
+            self.starting_angle = self.maneuver_request["angle"]
+            self.starting_speed = self.maneuver_request["speed"]
+            self.starting_omega = self.maneuver_request["omega"]
+            self.mode:str = self.maneuver_request["mode"]
             return True
         return False
 
