@@ -76,6 +76,14 @@ class TaskManeuver:
         self.line_PI = PID(kp=self.HEADING_KP, ki=self.HEADING_KI)
 
         # Set starting values
+        self.lin_disp_ref = 0.0
+        self.rad_disp_ref = 0.0
+        self.relative_displacement = 0.0
+        self.relative_rotation = 0.0
+
+        # Zero displacement values
+        self.sensor_data["linear_displacement"] = 0.0
+        self.sensor_data["angular_displacement"] = 0.0
         self.state = self.S0_IDLE
         self.active_request_id = -1
 
@@ -107,6 +115,9 @@ class TaskManeuver:
                 self.sensor_data["linear_displacement"] = (left_disp + right_disp) / 2
                 self.sensor_data["angular_displacement"] = (right_disp - left_disp / 2) / self.TRACK_WIDTH
 
+            # Re-evaluate relative displacements from reference points
+            self.relative_displacement = self.sensor_data["linear_displacement"] - self.lin_disp_ref
+            self.relative_rotation = self.sensor_data["angular_displacement"] - self.rad_disp_ref
 
             if self.state == self.S0_IDLE:
 
@@ -159,10 +170,15 @@ class TaskManeuver:
                     omega_correction = self.line_PI.next_output(0, line_position) * -1 # positive line_position: right from center, positive omega: CCW
                     self.set_targets_rot(self.starting_speed, -omega_correction)
 
-                    # base = float(self.starting_speed) #set varriable for base wheel speed
-                    # #set left and right target value shares for the motor task based on line pos. and base wheel speed
-                    # self.set_targets(base * (1 + self.MAX_TURN_RATIO * line_position / 25),
-                    #                  base * (1 - self.MAX_TURN_RATIO * line_position / 24)) #may need to reverse sign if goes away from line
+                    # Check if target displacement has ellapsed
+                    # Note: maneuver will not stop by itself, just update maneuver_status
+                    if self.relative_displacement > self.starting_displacement and self.mode == "line follow":
+                        self.maneuver_status.set({
+                            "ID": self.active_request_id,
+                            "status": "complete"
+                        })
+
+
 
             #left and right targets should be 0 for stop
             elif self.state == self.S4_STOP_MOTOR:
@@ -224,10 +240,14 @@ class TaskManeuver:
             self.active_request_id = self.maneuver_request["request_id"]
             #update request values if new id
             self.starting_displacement = self.maneuver_request["distance"]
-            self.starting_angle = self.maneuver_request["angle"]
+            self.starting_angle = self.maneuver_request["angle"] * (180 / (2*pi)) # angle input is degrees
             self.starting_speed = self.maneuver_request["speed"]
             self.starting_omega = self.maneuver_request["omega"]
             self.mode:str = self.maneuver_request["mode"]
+
+            # Set reference displacements to current ASSUMES NEW MANEUVER ALLWAYS RESETS RELATIVE POSITION!!!!!!
+            self.lin_disp_ref = self.sensor_data["linear_displacement"]
+            self.rad_disp_ref = self.sensor_data["angular_displacement"]
             return True
         return False
 

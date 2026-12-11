@@ -80,10 +80,17 @@ class TaskCourse:
     def maneuver_complete(self):
         """require matching request ID ompleted status."""
         return(
-            self.self.request_id >= 0
+            self.maneuver_request["request_id"] >= 0
             and self.maneuver_status["ID"] == self.maneuver_request["request_id"] 
             and self.maneuver_status["status"] == "complete"
         )
+
+    def end_run(self):
+        self.state = self.IDLE
+        self.start_event.value = False
+        self.maneuver_request["request_id"] = 000
+        self.maneuver_request["mode"] = "stop"
+
 
     def run(self):
         while True:
@@ -105,14 +112,17 @@ class TaskCourse:
                     self.imu_flag = True
                     self.maneuver_request["mode"] = "line follow"
                     self.maneuver_request["speed"] = 4
+                    self.maneuver_request["distance"] = 40
                     self.maneuver_request["request_id"] = 301
 
                     # Always set first run to false after this section
                     self.first_run = False
 
-                displacement = ((self.left_position_cm.value + self.right_position_cm.value)/2) - ((self.start_position_right + self.start_position_left)/2)
                 # Core state logic
-                if self.substate == 0:
+                print(self.maneuver_status.value["status"])
+                if self.maneuver_complete(): self.end_run()
+
+                if False: # self.substate == 0:
                     if displacement >= 40:
                         self.substate = 1
                         self.maneuver_request["mode"] = "blind drive"
