@@ -240,7 +240,7 @@ class TaskManeuver:
             self.active_request_id = self.maneuver_request["request_id"]
             #update request values if new id
             self.starting_displacement = self.maneuver_request["distance"]
-            self.starting_angle = self.maneuver_request["angle"] * (180 / (2*pi)) # angle input is degrees
+            self.starting_angle = self.maneuver_request["angle"] # * (180 / (2*pi)) # angle input is degrees
             self.starting_speed = self.maneuver_request["speed"]
             self.starting_omega = self.maneuver_request["omega"]
             self.mode:str = self.maneuver_request["mode"]
