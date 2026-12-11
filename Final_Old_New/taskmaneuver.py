@@ -7,6 +7,8 @@ from tshare import Share
 from taskcourse import TaskCourse
 from math import pi, isfinite, sin, radians
 import line_sensor # Only for constant access. Maybe a better solution
+from maneuver_request import ManeuverRequest
+from PIDcontroler import PID
 
 print("bingus") # ...dont ask...
 
@@ -16,7 +18,6 @@ class TaskManeuver:
     S0_IDLE = 0
     S1_PREPARE = 1
     S2_FOLLOW_LINE = 2
-    S3_MERGE_LANE = 3
     S4_STOP_MOTOR = 4
     S5_BLIND_DRIVE = 5
     S7_POINT_AT_ANGLE = 7
@@ -29,7 +30,10 @@ class TaskManeuver:
     MAX_TURN_RATIO: float = 0.5 # Max multiplier applied to target speed to stay on line
     MERGE_TURN_RATIO: float = 0.2 # Multiplier applied to target speed when changing lanes]
     HEADING_TOLLERANCE: float = 3.0 #starting tollerance (TUNE)
+    
     HEADING_KP: float = 0.1 #this is a complete guess rn (TUNE)
+    HEADING_KI: float = 0.0 #this is a complete guess rn (TUNE)
+
     LANE_DISTANCE: float = 20.0
 
     WHEEL_RADIUS = 3.5 #cm
@@ -59,13 +63,17 @@ class TaskManeuver:
         self.line_follow_flag = line_follow_flag
         self.lane_change_flag = lane_change_flag
         self.lane_change_dir = lane_change_dir
-        self.maneuver_request = maneuver_request
+        self.maneuver_request = maneuver_request #: ManueverRequest = maneuver_request.value
         self.maneuver_status = maneuver_status
         self.following_target = following_target
         self.test_flags = test_flags
         if period_ms <= 0:
             raise ValueError("Maneuver period must be positive")
         self.period_ms = period_ms
+
+        # Create line follow PI controller
+        self.line_PI = PID(kp=self.HEADING_KP, ki=self.HEADING_KI)
+
         # Set starting values
         self.state = self.S0_IDLE
         self.active_request_id = -1
@@ -104,25 +112,9 @@ class TaskManeuver:
                             "status": "imu failed"})
 
                     #go into state based on mode
-                    elif self.mode == "line follow" and not self.sensor_data.value["all_black"]:
+                    elif self.mode == "line follow": #and not self.sensor_data.value["all_black"]:
+                        self.line_PI.reset()
                         self.state = self.S2_FOLLOW_LINE
-
-                    elif self.mode == "lane change":
-                        if imu is not None: #check if the imu has data
-                            self.theta_ref = imu[0] #yaw angle
-                            #self.direction = 1 if self.lane_change_dir.value == "left" else -1 (just chang right)
-                            self.direction = -1
-                            self.displacement = 0.0
-                            self.passed_center = False #for start of lane change
-                            self.last_position = (self.left_position_cm.value + self.right_position_cm.value) / 2
-                            self.state = self.S3_MERGE_LANE
-
-                        else:
-                            self.set_targets(0.0, 0.0, "stop")
-                            self.maneuver_status.set({
-                                "ID": self.active_request_id,
-                                "status": "failed",
-                            })
 
                     elif self.mode == "stop":
                         #set left and right target shares for motor task
@@ -150,52 +142,19 @@ class TaskManeuver:
 
             #follow line then go back to idle
             elif self.state == self.S2_FOLLOW_LINE:
+                    # Get line displacement in cm. Center if no line detected TODO? handle line loss
                     line_position = self.sensor_data.value.get("line")
                     if line_position is None:
                         line_position = 0.0
-                    base = float(self.starting_speed) #set varriable for base wheel speed
-                    #set left and right target value shares for the motor task based on line pos. and base wheel speed
-                    self.set_targets(base * (1 + self.MAX_TURN_RATIO * line_position / 25),
-                                     base * (1 - self.MAX_TURN_RATIO * line_position / 24)) #may need to reverse sign if goes away from line
 
-            elif self.state == self.S3_MERGE_LANE:
-                #update imu data
-                imu = self.sensor_data.value.get("imu")
-                
-                #lane change 
-                if imu is None:#check if available
-                    self.set_targets(0.0, 0.0, "stop")
-                    self.maneuver_status.set({
-                    "ID": self.active_request_id,
-                    "status": "failed",
-                })
-                    self.state =self.S0_IDLE
+                    # Run controller itteration
+                    omega_correction = self.line_PI.next_output(0, line_position) * -1 # positive line_position: right from center, positive omega: CCW
+                    self.set_targets_rot(self.starting_speed, -omega_correction)
 
-                else:
-                    #yaw angle (heading) relative ot the starting yaw angle
-                    theta = ((imu[0] - self.theta_ref) + 180) % 360 - 180
-                    position = (self.left_position_cm.value + self.right_position_cm.value) / 2 #center pos.
-                    #sideways displacement is sin(relative yaw angle)*change in poition
-                    self.displacement += sin(radians(theta)) * (position - self.last_position)
-                    self.last_position = position
-                    #if passed half way then reverse curve
-                    if abs(self.displacement) >= self.LANE_DISTANCE / 2 and not self.passed_center:
-                        self.direction *= -1 #to the right
-                        self.passed_center = True
-                    #report completion then back to idle once yaw angle is near zero
-                    if abs(theta) <= 10 and self.passed_center:
-                        self.set_targets(0.0, 0.0, "stop")
-                        self.maneuver_status.set({
-                            "ID": self.active_request_id,
-                            "status": "complete"
-                        })
-                        self.state = self.S0_IDLE
-                    else:
-                        base = self.starting_speed
-                        # Vl= Vbase(1-(k*dir))
-                        self.set_targets(base * (1 - self.MERGE_TURN_RATIO * self.direction),
-                                            base * (1 + self.MERGE_TURN_RATIO * self.direction))
-
+                    # base = float(self.starting_speed) #set varriable for base wheel speed
+                    # #set left and right target value shares for the motor task based on line pos. and base wheel speed
+                    # self.set_targets(base * (1 + self.MAX_TURN_RATIO * line_position / 25),
+                    #                  base * (1 - self.MAX_TURN_RATIO * line_position / 24)) #may need to reverse sign if goes away from line
 
             #left and right targets should be 0 for stop
             elif self.state == self.S4_STOP_MOTOR:
