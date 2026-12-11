@@ -100,6 +100,13 @@ class TaskManeuver:
                 self.set_targets(0.0, 0.0, "stop")
                 self.state = self.S0_IDLE
 
+            # Update accumulated displacement using both encoders (this is why this is in manuever)
+            if not self.left_position_cm.value == None and not self.right_position_cm.value == None:
+                left_disp = self.left_position_cm.value
+                right_disp = self.right_position_cm.value
+                self.sensor_data["linear_displacement"] = (left_disp + right_disp) / 2
+                self.sensor_data["angular_displacement"] = (right_disp - left_disp / 2) / self.TRACK_WIDTH
+
 
             if self.state == self.S0_IDLE:
 
