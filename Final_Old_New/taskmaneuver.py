@@ -143,7 +143,8 @@ class TaskManeuver:
                             "status": "imu failed"})
 
                     #go into state based on mode
-                    elif self.mode == "line follow": #and not self.sensor_data.value["all_black"]:
+                    elif self.mode == "line follow":
+                        self.last_line_position = 0.0
                         self.line_PI.reset()
                         self.state = self.S2_FOLLOW_LINE
 
@@ -223,8 +224,8 @@ class TaskManeuver:
                     (self.drive_heading - current_heading + 180) % 360
                 ) - 180
 
-                # Convert heading error to turning rate in rad/s.
-                omega = 0.02 * heading_error
+            # Convert heading error to turning rate in rad/s.
+                omega = -0.02 * heading_error
                 omega = max(-0.5, min(0.5, omega))
 
                 self.set_targets_rot(
