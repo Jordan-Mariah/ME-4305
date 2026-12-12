@@ -292,8 +292,4 @@ class TaskUser:
                 self.state = self.S2_AWAIT_DIGIT_INPUT
 
                 
-<<<<<<< HEAD
             yield self.state
-=======
-            yield self.state
->>>>>>> 11d4f69e883af068a72f3ce8748c8254278327b0
