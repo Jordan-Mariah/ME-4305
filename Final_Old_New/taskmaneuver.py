@@ -7,11 +7,18 @@ from tshare import Share
 from taskcourse import TaskCourse
 from math import pi, isfinite, sin, radians
 import line_sensor # Only for constant access. Maybe a better solution
+<<<<<<< HEAD
 from PIDcontroler import PID
 
 SensorData = dict
 ManeuverRequest = dict
 
+=======
+from maneuver_request import ManeuverRequest
+from sensor_data import SensorData
+from PIDcontroler import PID
+
+>>>>>>> 11d4f69e883af068a72f3ce8748c8254278327b0
 print("bingus") # ...dont ask...
 
 class TaskManeuver:
@@ -50,7 +57,11 @@ class TaskManeuver:
     def __init__(self, left_mode : Share, right_mode: Share, left_target: Share, right_target: Share,
                  left_velocity:Share, right_velocity:Share, left_position_cm:Share, right_position_cm:Share,
                  sensor_data: Share, line_follow_flag: Share, lane_change_flag:Share,
+<<<<<<< HEAD
                  lane_change_dir:Share, following_target:Share, stop_latch: Share, maneuver_request:Share, maneuver_status: Share, 
+=======
+                 lane_change_dir:Share, following_target:Share, maneuver_request:Share, maneuver_status: Share, 
+>>>>>>> 11d4f69e883af068a72f3ce8748c8254278327b0
                  test_flags=(), period_ms=30):
         #Pull args
         self.left_mode = left_mode
@@ -65,7 +76,10 @@ class TaskManeuver:
         self.line_follow_flag = line_follow_flag
         self.lane_change_flag = lane_change_flag
         self.lane_change_dir = lane_change_dir
+<<<<<<< HEAD
         self.stop_latch = stop_latch
+=======
+>>>>>>> 11d4f69e883af068a72f3ce8748c8254278327b0
         self.maneuver_request: ManeuverRequest = maneuver_request.value
         self.maneuver_status = maneuver_status
         self.following_target = following_target
@@ -92,6 +106,7 @@ class TaskManeuver:
     def run(self):
         # Keep the generator alive so the scheduler can run future requests.
         while True:
+<<<<<<< HEAD
 
             if self.stop_latch.value:
                 self.set_targets(0.0, 0.0, "stop")
@@ -101,6 +116,8 @@ class TaskManeuver:
                 yield self.state
                 continue
 
+=======
+>>>>>>> 11d4f69e883af068a72f3ce8748c8254278327b0
             #if lest or right test flag dissable lane change flags
             if any(flag.value for flag in self.test_flags):
                 self.line_follow_flag.set(False)
@@ -209,6 +226,7 @@ class TaskManeuver:
             # Control motors to do an on-the-spot rotation to point ROMI at a given angle. 
             elif self.state == self.S7_POINT_AT_ANGLE: #currently only configures absolute heading
                 imu = self.sensor_data["imu"] #fresh imu data
+<<<<<<< HEAD
                 
                 current_heading = imu[0]
                 target_heading = self.starting_angle
@@ -230,6 +248,37 @@ class TaskManeuver:
                         turn_speed = -max_turn_speed
 
                     self.set_targets(-turn_speed, turn_speed)
+=======
+                if imu is None:#check if available
+                    self.set_targets(0.0, 0.0, "stop")
+                    self.maneuver_status.set({
+                    "ID": self.active_request_id,
+                    "status": "failed",
+                })
+                    self.state =self.S0_IDLE
+                
+                else:
+                    current_heading = imu[0]
+                    target_heading = self.starting_angle
+
+                    #wrap the heading angle
+                    heading_error = ((target_heading - current_heading + 180) % 360) - 180
+
+                    if abs(heading_error) <= self.HEADING_TOLLERANCE:
+                        self.set_targets(0.0, 0.0, "stop")
+
+                    else:
+                        turn_speed = self.HEADING_KP * (heading_error)
+                        max_turn_speed = abs(float(self.starting_speed))
+
+                        if turn_speed > max_turn_speed:
+                            turn_speed = max_turn_speed
+
+                        elif turn_speed < -max_turn_speed:
+                            turn_speed = -max_turn_speed
+
+                        self.set_targets(-turn_speed, turn_speed)
+>>>>>>> 11d4f69e883af068a72f3ce8748c8254278327b0
 
             yield self.state
 
@@ -243,7 +292,11 @@ class TaskManeuver:
             self.active_request_id = self.maneuver_request["request_id"]
             #update request values if new id
             self.starting_displacement = self.maneuver_request["distance"]
+<<<<<<< HEAD
             self.starting_angle = self.maneuver_request["angle"] # angle input is degrees
+=======
+            self.starting_angle = self.maneuver_request["angle"] # * (180 / (2*pi)) # angle input is degrees
+>>>>>>> 11d4f69e883af068a72f3ce8748c8254278327b0
             self.starting_speed = self.maneuver_request["speed"]
             self.starting_omega = self.maneuver_request["omega"]
             self.mode:str = self.maneuver_request["mode"]

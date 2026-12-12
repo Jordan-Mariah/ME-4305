@@ -4,7 +4,11 @@ from pyb import USB_VCP
 from tshare import Share
 from math import isfinite
 from discrete_pi import DiscretePI
+<<<<<<< HEAD
 ManeuverRequest = dict  # Keep the TypedDict definition for desktop use.
+=======
+from maneuver_request import ManeuverRequest
+>>>>>>> 11d4f69e883af068a72f3ce8748c8254278327b0
 
 
 
@@ -292,4 +296,8 @@ class TaskUser:
                 self.state = self.S2_AWAIT_DIGIT_INPUT
 
                 
+<<<<<<< HEAD
             yield self.state
+=======
+            yield self.state
+>>>>>>> 11d4f69e883af068a72f3ce8748c8254278327b0
