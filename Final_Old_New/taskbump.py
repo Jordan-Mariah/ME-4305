@@ -9,10 +9,11 @@ from pyb import Pin, ExtInt, disable_irq, enable_irq
 
 
 class TaskBump:
-    def __init__(self, bump_status, bump_flag, stop_latch, debounce_ms=30):
+    def __init__(self, bump_status, bump_flag, stop_latch, ignore_right_bump, debounce_ms=30):
         self.bump_status = bump_status  #true if bump occured and in garrage state 
         self.bump_flag = bump_flag #true if in garrage state
         self.stop_latch = stop_latch
+        self.ignore_right_bump = ignore_right_bump
         self.debounce_ms = debounce_ms
         # One bit per EXTI line; [current cycle, previous cycle].
         self._db_mask = array("H", [0, 0])
@@ -24,6 +25,7 @@ class TaskBump:
         # pight pin
         pin_right = Pin("PC8", Pin.IN, Pin.PULL_UP)# pin CP8, as digital input, w/ a pullup res. 
         line_right = pin_right.pin() #gets value 8
+        self._right_line = line_right
         self._pins[line_right] = pin_right #store pin objectin dict. key for later callback
         #if voltage level is 0 (button pressed) then store a 1 in the dictionary key 
         self._pressed[line_right] = 1 if pin_right.value() == 0 else 0
@@ -57,6 +59,8 @@ class TaskBump:
         self._callbacks[isr_src].disable()#dissable the interupt created in setup
         #re swich and check if pressed
         self._pressed[isr_src] = 1 if self._pins[isr_src].value() == 0 else 0 #[0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]
+        if isr_src == self._right_line and self.ignore_right_bump.value:
+            return
         if self._pressed[isr_src] == 1:
             if self.bump_flag.value:
                 self.bump_status.value = True
@@ -97,7 +101,9 @@ class TaskBump:
                     finally:
                         enable_irq(irq_state)#restore prev. interrupt state
 
-            for pin in self._pins.values():
+            for line, pin in self._pins.items():
+                if line == self._right_line and self.ignore_right_bump.value:
+                    continue
                 if pin.value() == 0:
                     if self.bump_flag.value:
                         self.bump_status.value = True

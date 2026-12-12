@@ -25,7 +25,7 @@ class TaskCourse:
     TEST = 69
     TEST2 = 67
 
-    def __init__(self, start_event: Share, selected_track, bump_status, bump_flag, sensor_data,
+    def __init__(self, start_event: Share, selected_track, bump_status, bump_flag, ignore_right_bump, sensor_data,
                  left_position_cm, right_position_cm,
                  maneuver_request, maneuver_status, course_status, stop_latch,
                  linesense_flag: Share, imu_flag: Share):
@@ -33,6 +33,7 @@ class TaskCourse:
         self.selected_track = selected_track
         self.bump_status = bump_status #true if bumped in garrage
         self.bump_flag = bump_flag
+        self.ignore_right_bump = ignore_right_bump
         self.sensor_data = sensor_data
         self.left_position_cm = left_position_cm
         self.right_position_cm = right_position_cm
@@ -45,6 +46,7 @@ class TaskCourse:
         self.state = self.IDLE
         self.substate = 0
         self.request_id = 0
+        self.course_heading = None
         self.first_run: bool = True
         # TODO: entry time, encoder origins, heading origin, accumulated yaw.
 
@@ -53,14 +55,16 @@ class TaskCourse:
         self.start_position_right = self.right_position_cm.value #position at the start of the state
         self.start_position_left = self.left_position_cm.value #starting positions so that we can get displacement
 
-        if self.sensor_data.value["imu"] != None and self.sensor_data.value["imu"] != None:
-            self.start_heading = self.sensor_data.value["imu"][0]
+        imu = self.sensor_data.value["imu"]
+        if imu is not None:
+            self.start_heading = imu[0]
 
         else:
             self.start_heading = None
 
         self.bump_status.value = False
         self.bump_flag.value = state == self.GARAGE_TRAVERSE
+        self.ignore_right_bump.value = state == self.GARAGE_APPROACH
 
         self.start_time = time.ticks_us()
 
@@ -92,10 +96,10 @@ class TaskCourse:
 
     def end_run(self):
         self.state = self.IDLE
+        self.ignore_right_bump.value = False
         self.start_event.value = False
         self.bump_flag.value = False
-        self.maneuver_request["request_id"] = 000
-        self.maneuver_request["mode"] = "stop"
+        self.request_maneuver("stop", 0, 0, 0)
 
 
     def run(self):
@@ -103,6 +107,7 @@ class TaskCourse:
 
             if self.stop_latch.value:
                 self.state = self.IDLE
+                self.ignore_right_bump.value = False
                 self.substate = 0
                 self.bump_flag.value = False
                 self.bump_status.value = False
@@ -124,22 +129,18 @@ class TaskCourse:
 
             # ----Begin testing loop----
             elif self.state == self.TEST:
-                # Run only at the start of this state
-                if self.first_run:
-                    print("bingus is here")
-                    self.linesense_flag.value = True
-                    self.imu_flag = True
-                    self.maneuver_request["mode"] = "line follow"
-                    self.maneuver_request["speed"] = 4
-                    self.maneuver_request["distance"] = 40
-                    self.maneuver_request["request_id"] = 301
+                self.linesense_flag.value = True
+                self.imu_flag.value = True
 
-                    # Always set first run to false after this section
-                    self.first_run = False
+                imu = self.sensor_data.value["imu"]
+                sensor_time = self.sensor_data.value["sensor_time_us"]
 
-                # Core state logic
-                print(self.maneuver_status.value["status"])
-                if self.maneuver_complete(): self.end_run()
+                if imu is None or sensor_time is None:
+                    yield self.state
+                    continue
+
+                print("Test starting heading:", imu[0], "degrees")
+                self.enter_state(self.GARAGE_APPROACH)
 
                 if False: # self.substate == 0:
                     if displacement >= 40:
@@ -171,69 +172,139 @@ class TaskCourse:
 
 
             # ----Begin main course loop----
+            # ----Begin main course loop----
             elif self.state == self.PRE_LANE:
-                # go into line follow mode, may need to tune speeds
                 if self.first_run:
                     self.linesense_flag.value = True
                     self.imu_flag.value = True
+
+                    imu = self.sensor_data.value["imu"]
+                    if imu is None:
+                        yield self.state
+                        continue
+
+                    self.course_heading = imu[0]
+                    print("Course heading reference:", self.course_heading)
+
                     self.request_maneuver("line follow", 40, 0, 6)
                     self.first_run = False
 
-                displacement = ((self.left_position_cm.value + self.right_position_cm.value)/2) - ((self.start_position_right + self.start_position_left)/2)
-                if displacement > self.maneuver_request["distance"]: #status controleld by taskcourse
+                displacement = (
+                    self.left_position_cm.value + self.right_position_cm.value
+                    - self.start_position_left - self.start_position_right
+                ) / 2
+
+                if displacement >= 40:
                     self.enter_state(self.LANE_CHANGE)
 
 
             elif self.state == self.LANE_CHANGE:
                 if self.first_run:
-                    self.request_maneuver("lane change", 0, 0, 4)
+                    self.linesense_flag.value = True
+                    self.imu_flag.value = True
+                    self.request_maneuver("blind drive", 0, 30, 4, omega=-0.25)
+                    self.substate = 0
                     self.first_run = False
-                if self.maneuver_complete(): #status controlled by taskmaneuver
-                    self.enter_state(self.GARAGE_APPROACH)
+
+                line_detected = self.sensor_data.value["line_detected"]
+                print("Lane change:", self.substate, "line:", line_detected)
+
+                if self.substate == 0:
+                    if not line_detected:
+                        self.substate = 1
+
+
+                elif self.substate == 1:
+                    if line_detected:
+                        self.enter_state(self.GARAGE_APPROACH)
+                        self.request_maneuver("line follow", 0, 0, 3)
+                        self.first_run = False
 
 
             elif self.state == self.GARAGE_APPROACH:
-                self.request_maneuver("line follow", NotImplemented, NotImplemented, 6)
-                if self.sensor_data.value["white_background"] is True:
-                    self.maneuver_complete()
-                    self.enter_state(self.LANE_CHANGE)
+                if self.first_run:
+                    self.request_maneuver("line follow", 0, 0, 3)
+                    self.first_run = False
 
-                
+                displacement = (
+                    self.left_position_cm.value + self.right_position_cm.value
+                    - self.start_position_left - self.start_position_right
+                ) / 2
+
+                if displacement > 5 and self.sensor_data.value["white_background"]:
+                    imu = self.sensor_data.value["imu"]
+                    if imu is not None:
+                        print("Garage heading:", imu[0], "degrees")
+                    self.enter_state(self.GARAGE_ENTRY)
+
             elif self.state == self.GARAGE_ENTRY:
+                print(
+                    "Entry:", self.substate,
+                    "Mode:", self.maneuver_request["mode"],
+                    "IMU:", self.sensor_data.value["imu"],
+                    "Status:", self.maneuver_status.value
+                )
+                if self.first_run:
+                    # Align to absolute IMU heading 90 degrees.
+                    print("ahhhhhhS")
+                    self.request_maneuver("angle point", 0, 90, 1)
+                    self.substate = 0
+                    self.first_run = False
 
                 if self.substate == 0:
-                    #drive forward 12.5 cm
-                    displacement = ((self.left_position_cm + self.right_position_cm)/2) - ((self.start_position_right + self.start_position_left)/2)
-                    self.request_maneuver("blind drive forward", 12.5, NotImplemented, 3) #may need to tune speed or update speed midway through
-                    if displacement > self.maneuver_request["distance"]: #status controleld by taskcourse
-                        self.request_maneuver("stop", None, None, 0)
+                    if self.maneuver_complete():
+                        self.start_position_left = self.left_position_cm.value
+                        self.start_position_right = self.right_position_cm.value
+                        self.request_maneuver("blind drive", 16.5, 0, 2)
                         self.substate = 1
 
-                if self.substate == 1:
-                    if self.maneuver_complete():
+                elif self.substate == 1:
+                    displacement = (
+                        self.left_position_cm.value + self.right_position_cm.value
+                        - self.start_position_left - self.start_position_right
+                    ) / 2
+
+                    if displacement >= 16.5:
+                        self.request_maneuver("stop", 0, 0, 0)
                         self.substate = 2
 
-                if self.substate == 2:
-                    self.request_maneuver("angle point", NotImplemented, -90, 2)
+                elif self.substate == 2:
+                    self.request_maneuver("angle point", 0, 175, 2)
+                    self.substate = 3
 
-                pass  # TODO: enter the garage.
+                elif self.substate == 3:
+                    if self.maneuver_complete():
+                        self.enter_state(self.GARAGE_TRAVERSE)
+
             elif self.state == self.GARAGE_TRAVERSE:
 
                 if self.substate == 0:
-                    #impliment blind drive
+                    self.request_maneuver("blind drive", NotImplemented, 0, 3)
 
                     if self.bump_status.value:
                         self.bump_status.value = False  #refresh wall hit event after it happened
                         self.request_maneuver("stop", None, None, 0)   
                         self.substate = 1
 
-                if self.substate == 1:
-                     # TODO: backup (~25mm (maybe))
-                     pass
+                elif self.substate == 1:
+                     self.request_maneuver("blind drive", 3, 0, -3) 
+                     self.substate = 2
 
+                elif self.substate == 2:
+                    self.request_maneuver("angle point", 0, 90, 2)
+                    if self.maneuver_complete():
+                        self.enter_state(self.GARAGE_EXIT)
 
-            elif self.state == self.GARAGE_EXIT: #all black detection should happen in taskcourse here
-                pass  # TODO: exit the garage.
+            elif self.state == self.GARAGE_EXIT:
+                if self.first_run:
+                    self.linesense_flag.value = True
+                    self.first_run = False
+
+                if self.sensor_data.value["all_black"]:
+                    self.request_maneuver("stop", 0, 0, 0)
+                    self.enter_state(self.CUP_MOVE)
+
+                
             elif self.state == self.CUP_MOVE:
                 pass  # TODO: move the cup.
             elif self.state == self.LOOP_FIRST_HALF:
@@ -254,5 +325,8 @@ class TaskCourse:
                 pass  # TODO: stop and wait for fault recovery.
             # TODO: publish course state/substate without excessive printing.
 
+
+            elif self.state == self.FAULT:
+                pass  # TODO: stop and wait for fault recovery.
 
             yield self.state

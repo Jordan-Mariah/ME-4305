@@ -1,4 +1,4 @@
-"""this is the nonblocking test for the motor. Here we set up the motor task 
+"""nonblocking test for motor.set up the motor task 
 then it can be instantiated by the left and right motors"""
 from time import ticks_us, ticks_diff, ticks_add
 from driver import Motor
@@ -8,7 +8,6 @@ from PIDcontroler import PID
 from observer import Observer, OBSERVER_PERIOD_MS
 from discrete_pi import DiscretePI
 from math import pi, isfinite, sin, radians
-# Only for constant access. Maybe a better solution
 import line_sensor
 
 
@@ -53,11 +52,7 @@ class TaskMotor:
     3) Inititializing timers for motor 
     4) Init motor's timer channels
     5)calling the Motor class for left or right motor '''
-<<<<<<< HEAD
     def __init__(self, motor: Motor,encoder: Encoder, pid: PID, mode: Share, stop_latch:Share, target: Share, actual_velocity: Share, position_cm: Share, test_flag: Share,
-=======
-    def __init__(self, motor: Motor,encoder: Encoder, pid: PID, mode: Share, target: Share, actual_velocity: Share, position_cm: Share, test_flag: Share,
->>>>>>> 11d4f69e883af068a72f3ce8748c8254278327b0
                  next_kp: Share, data:Share, name: str, battery_voltage, counts_per_revolution, wheel_radius_cm, driver_sign, encoder_sign, period_ms=100, test_target=None, test_duration_ms=2000, test_flags=(), velocity_feedback="encoder"):
 
         #Pull args
@@ -71,10 +66,7 @@ class TaskMotor:
         self.pid=pid
         # Shared motor mode from task maneuver
         self.mode=mode
-<<<<<<< HEAD
         self.stop_latch = stop_latch
-=======
->>>>>>> 11d4f69e883af068a72f3ce8748c8254278327b0
         # Shared target: duty%, rad/s, or cm/s based on mode
         self.target=target
         # Shared measured velocity (rad/s)
@@ -145,7 +137,6 @@ class TaskMotor:
 
             self.feedback()
 
-<<<<<<< HEAD
             if self.stop_latch.value:
                 self.motor.set_effort(0)
                 self.motor.disable()
@@ -163,8 +154,6 @@ class TaskMotor:
                 yield self.state
                 continue
 
-=======
->>>>>>> 11d4f69e883af068a72f3ce8748c8254278327b0
             if self.experiment is not None and self.experiment["active"]:
                 self.run_test()
                 yield self.state

@@ -19,6 +19,7 @@ class TaskSensor():
         self.line_sensor = line_sensor
         self.sensor_flag = sensor_flag
         self.sensor_data = sensor_data # Data dictionary
+        self.white_count = 0
 
         self.state = S0_IDLE
 
@@ -42,12 +43,20 @@ class TaskSensor():
                     line_data = self.line_sensor.read_centroid()
                     #copy the sensor attributes into shared dictionary
                     self.sensor_data.value["all_black"] = self.line_sensor.all_black
-                    self.sensor_data.value["white_background"] = self.line_sensor.white_background
-                    self.sensor_data.value["line_detected"] = self.line_sensor.line_detected
                     self.sensor_data.value["sensor_time_us"] = ticks_us()
-                    self.sensor_data.value["line"] = line_data
 
-                    sample_next = ticks_add(ticks_us(), SAMPLE_PER)
+                    if self.line_sensor.white_background:
+                        self.white_count += 1
+                    else:
+                        self.white_count = 0
+
+                    self.sensor_data.value["white_background"] = self.white_count >=2
+                    self.sensor_data.value["line"] = line_data
+                    self.sensor_data.value["line_detected"] = self.line_sensor.line_detected
+
+                    
+
+                    sample_next = ticks_add(sample_next, SAMPLE_PER)
 
                 # Check if data collection is dissabled
                 if self.sensor_flag.value == False:

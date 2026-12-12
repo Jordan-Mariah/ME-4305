@@ -44,7 +44,7 @@ class LineSensor:
         positions_mm,
         timer,
         sample_count=10,
-        sample_rate_hz=5000,
+        sample_rate_hz=1000,
         min_span=10,
     ):
         """
@@ -87,6 +87,7 @@ class LineSensor:
 
         self.sample_count = sample_count
         self.sample_rate_hz = sample_rate_hz
+        self.adc_overruns = 0
         self.min_span = min_span
         self.all_black = False
 
@@ -115,10 +116,17 @@ class LineSensor:
         Array is reused then rewritten
         Copy it immediately if the readings must be retained.
         """
-        if not ADC.read_timed_multi(
-            self.adcs, self.buffers, self.timer
-        ):
-            raise RuntimeError("ADC acquisition overrun")
+        # Retry a transient timing miss; only use a correctly timed acquisition.
+        for attempt in range(2):
+            if ADC.read_timed_multi(self.adcs, self.buffers, self.timer):
+                break
+            self.adc_overruns += 1
+        else:
+            raise RuntimeError(
+                "ADC acquisition overrun after retry at {} Hz".format(
+                    self.timer.freq()
+                )
+            )
 
         #cal one average adc reading for each of the 13 sensors
         for i, buffer in enumerate(self.buffers):

@@ -268,7 +268,7 @@ def main():
         positions_mm=SENSOR_POSITIONS_MM,
         timer=sensor_timer,
         sample_count=10,
-        sample_rate_hz=5000,
+        sample_rate_hz=1000,
         min_span=10,
     )
 
@@ -349,14 +349,16 @@ def main():
     b1_press = Share(False, bool)
     bump_status = Share(False, bool) #true if in garrage state
     bump_flag = Share(False, bool) #whether bump has been pressed
+    ignore_right_bump = Share(False, bool)
     course_status = Share("State", str) #for debugging just tells ui the state
     stop_latch = Share(False, bool) #enabled when bump sense and not in garrage
-    selected_track = Share("course", str)
+    selected_track = Share("test", str)
 
     task_bump = TaskBump(
     bump_status=bump_status,
     bump_flag=bump_flag,
     stop_latch=stop_latch,
+    ignore_right_bump=ignore_right_bump,
     )
 
     # Onboard blue B1 user button (PC13, pressed low).
@@ -458,6 +460,7 @@ def main():
         selected_track=selected_track,
         bump_status = bump_status,#bumped while in garrage
         bump_flag = bump_flag, #garage contact allowed
+        ignore_right_bump=ignore_right_bump,
         sensor_data = sensor_data,
         left_position_cm = left_position_cm,
         right_position_cm = right_position_cm,
@@ -567,7 +570,7 @@ def main():
         cotask.Task(
             task_sensor.run(),
             name = "Sensor Reader",
-            priority = 0,
+            priority = 1,
             profile = True,
             period = SENSOR_PERIOD_MS
         )
@@ -580,7 +583,7 @@ def main():
         cotask.Task(
             task_imu.run(),
             name = "IMU Reader",
-            priority = 0,
+            priority = 1,
             profile = True,
             period = SENSOR_PERIOD_MS
         )
