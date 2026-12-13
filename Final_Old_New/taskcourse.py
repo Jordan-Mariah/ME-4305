@@ -139,12 +139,13 @@ class TaskCourse:
 
                 imu = self.sensor_data.value["imu"]
                 sensor_time = self.sensor_data.value["sensor_time_us"]
+                self.request_maneuver("line follow", speed=4)
 
                 if imu is None or sensor_time is None:
                     yield self.state
                     continue
 
-                print(self.start_event.value)                    
+                #print(self.start_event.value)                    
 
                 if False:
                     print("bingus out!")

@@ -36,6 +36,9 @@ class TaskManeuver:
     HEADING_KP: float = 0.1 #this is a complete guess rn (TUNE)
     HEADING_KI: float = 0.0 #this is a complete guess rn (TUNE)
 
+    LINE_KP: float = 0.0035 #this is a complete guess rn (TUNE) [1/cm / mm]: 
+    LINE_KI: float = 0.0025 #this is a complete guess rn (TUNE) [1/cm / (mm * s)]
+
     LANE_DISTANCE: float = 20.0
 
     WHEEL_RADIUS = 3.5 #cm
@@ -75,7 +78,7 @@ class TaskManeuver:
         self.period_ms = period_ms
 
         # Create line follow PI controller
-        self.line_PI = PID(kp=self.HEADING_KP, ki=self.HEADING_KI)
+        self.line_PI = PID(kp=self.LINE_KP, ki=self.LINE_KI)
 
         # Set starting values
         self.lin_disp_ref = 0.0
@@ -183,11 +186,8 @@ class TaskManeuver:
                         line_position = self.last_line_position
 
                     # Run controller itteration
-                    base = float(self.starting_speed)
-                    self.set_targets(
-                        base * (1 + self.MAX_TURN_RATIO * line_position / 25),
-                        base * (1 - self.MAX_TURN_RATIO * line_position / 24)
-                    )
+                    new_curve = self.line_PI.next_output(0, line_position)
+                    self.set_targets_curve(self.starting_speed, new_curve)
 
                     # Check if target displacement has ellapsed
                     # Note: maneuver will not stop by itself, just update maneuver_status
@@ -322,3 +322,17 @@ class TaskManeuver:
         right_target_rad = right_target_cm / self.WHEEL_RADIUS
 
         self.set_targets(left_target_rad, right_target_rad, mode)
+
+
+    # function for setting motor speeds using speed in rad/s and curvature in cm
+    #NOTE: Curvature is equal to 1 / radius. Big curvature = tight turn.
+    def set_targets_curve(self, speed, curvature, mode="rad/s"):
+        # Convert speed to cm/s for calculation
+        speed_cm = speed * self.WHEEL_RADIUS
+
+        # v=rw => w=v/r
+        omega = speed_cm * curvature
+
+        # Send to lower order motor control
+        self.set_targets_rot(speed, omega)
+
