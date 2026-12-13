@@ -20,6 +20,7 @@ class PID():
 
     output_gain: float
     output_bias: float
+    output_sum: float
 
     def __init__(self, kp = None, ki = None, kd = None, ff_gain = None, **kwargs) -> None:
         '''Pass in values for kp, ki, kd, or any other special parameters'''
@@ -89,6 +90,7 @@ class PID():
             dt = 0
             self.error_last = self.error_now
             self.error_sum = 0
+            self.output_sum = 0
         self.time_last = ticks_us()
 
         # when we have Kp enabled then get P=Kp(e)where P is proportional control
@@ -97,9 +99,10 @@ class PID():
             out.append(outkp)
 
         #calc. integral contribution (Save this for later if you add in integral control)
-        if not self.ki == None:
-            self.error_sum += ((self.error_now + self.error_last) * dt ) / 2 # Using trapazoidal sum to approximate integration
-            outki = self.error_sum * self.ki
+        if not self.ki == None or self.output_sum != 0:
+            if not self.ki == None:
+                self.output_sum += ((self.error_now + self.error_last) * dt ) / 2 * self.ki # Using trapazoidal sum to approximate integration
+            outki = self.output_sum
             out.append(outki)
 
         # Feed forward gain
