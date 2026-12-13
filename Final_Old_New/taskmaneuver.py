@@ -233,6 +233,13 @@ class TaskManeuver:
                     self.starting_omega if self.starting_omega != 0 else omega
                 )
 
+                if self.relative_displacement > self.starting_displacement and self.mode == "blind drive":
+                    self.maneuver_status.set({
+                        "ID": self.active_request_id,
+                        "status": "complete"
+                    })
+
+
                 
             # Control motors to do an on-the-spot rotation to point ROMI at a given angle. 
             elif self.state == self.S7_POINT_AT_ANGLE: #currently only configures absolute heading
@@ -243,9 +250,9 @@ class TaskManeuver:
 
                 #wrap the heading angle
                 heading_error = ((target_heading - current_heading + 180) % 360) - 180
-                print("Turn target:", target_heading,
-                    "Current:", current_heading,
-                    "Error:", heading_error)
+                # print("Turn target:", target_heading,
+                #     "Current:", current_heading,
+                #     "Error:", heading_error)
 
 
                 if abs(heading_error) <= self.HEADING_TOLLERANCE:
@@ -288,6 +295,9 @@ class TaskManeuver:
             # Set reference displacements to current ASSUMES NEW MANEUVER ALLWAYS RESETS RELATIVE POSITION!!!!!!
             self.lin_disp_ref = self.sensor_data["linear_displacement"]
             self.rad_disp_ref = self.sensor_data["angular_displacement"]
+
+            self.relative_displacement = self.sensor_data["linear_displacement"] - self.lin_disp_ref
+            self.relative_rotation = self.sensor_data["angular_displacement"] - self.rad_disp_ref
             return True
         return False
 

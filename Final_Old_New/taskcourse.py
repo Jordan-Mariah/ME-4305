@@ -3,6 +3,7 @@ import time
 from time import ticks_diff, ticks_add
 ManeuverRequest = dict  # Keep the TypedDict definition for desktop use.
 from tshare import Share
+from typing import Literal
 
 class TaskCourse:
     IDLE = 0
@@ -48,6 +49,8 @@ class TaskCourse:
         self.request_id = 0
         self.course_heading = None
         self.first_run: bool = True
+
+        self.selected_track.value = "course"
         # TODO: entry time, encoder origins, heading origin, accumulated yaw.
 
     def enter_state(self, state):
@@ -73,7 +76,7 @@ class TaskCourse:
         self.substate = 0
 
     #request only for begining a new maneuver like entering a new state or substate
-    def request_maneuver(self, mode:str, distance:float, angle:int, speed:int, omega=0.0):
+    def request_maneuver(self, mode:Literal["line follow", "stop", "lane change", "blind drive", "angle point"], distance:float=0, angle:int=0, speed:int=0, omega=0.0):
         """increment ID and publish request."""
 
         self.request_id += 1
@@ -121,9 +124,11 @@ class TaskCourse:
             if self.state == self.IDLE:
                 if self.start_event.value == True:
                     if self.selected_track.value == "course":
+                        self.stop_latch.value = False # I DON'T UNDERSTAND STOP LATCH, CHECK THIS IF THINGS ARE BREAKING
                         self.enter_state(self.PRE_LANE)
                         self.start_event.value = False
                     elif self.selected_track.value == "test":
+                        self.stop_latch.value = False
                         self.enter_state(self.TEST)
                         self.start_event.value = False
 
@@ -139,33 +144,8 @@ class TaskCourse:
                     yield self.state
                     continue
 
-                print("Test starting heading:", imu[0], "degrees")
-                self.enter_state(self.GARAGE_APPROACH)
+                print(self.start_event.value)                    
 
-                if False: # self.substate == 0:
-                    if displacement >= 40:
-                        self.substate = 1
-                        self.maneuver_request["mode"] = "blind drive"
-                        self.maneuver_request["speed"] = 4
-                        self.maneuver_request["omega"] = -.5
-                        self.maneuver_request["request_id"] = 302
-                        self.start_position_right = self.right_position_cm.value #position at the start of the state
-                        self.start_position_left = self.left_position_cm.value #starting positions so that we can get displacement
-
-                if self.substate == 1:
-                    if displacement >= 10:
-                        self.maneuver_request["mode"] = "line follow"
-                        self.maneuver_request["speed"] = 4
-                        self.maneuver_request["request_id"] = 303
-                        self.substate = 2
-
-                if self.substate == 2:
-                    if self.sensor_data.value["white_background"]:
-                        self.maneuver_request["mode"] = "stop"
-                        self.maneuver_request["request_id"] = 304
-                    
-
-                # State exit condition
                 if False:
                     print("bingus out!")
                     self.enter_state(self.IDLE)
@@ -202,7 +182,7 @@ class TaskCourse:
                 if self.first_run:
                     self.linesense_flag.value = True
                     self.imu_flag.value = True
-                    self.request_maneuver("blind drive", 0, 30, 4, omega=-0.25)
+                    self.request_maneuver("blind drive", speed=2, omega=-.5, distance=10)
                     self.substate = 0
                     self.first_run = False
 
@@ -210,14 +190,19 @@ class TaskCourse:
                 print("Lane change:", self.substate, "line:", line_detected)
 
                 if self.substate == 0:
-                    if not line_detected:
+                    if self.maneuver_complete() and not line_detected:
+                        self.request_maneuver("line follow", speed=3)
                         self.substate = 1
-
 
                 elif self.substate == 1:
                     if line_detected:
+                        self.request_maneuver("line follow", speed=3, distance=30)
+                        self.substate = 2
+
+
+                elif self.substate == 2:
+                    if self.maneuver_complete():
                         self.enter_state(self.GARAGE_APPROACH)
-                        self.request_maneuver("line follow", 0, 0, 3)
                         self.first_run = False
 
 
@@ -231,7 +216,7 @@ class TaskCourse:
                     - self.start_position_left - self.start_position_right
                 ) / 2
 
-                if displacement > 5 and self.sensor_data.value["white_background"]:
+                if displacement > 20 and self.sensor_data.value["white_background"]:
                     imu = self.sensor_data.value["imu"]
                     if imu is not None:
                         print("Garage heading:", imu[0], "degrees")
@@ -279,7 +264,7 @@ class TaskCourse:
             elif self.state == self.GARAGE_TRAVERSE:
 
                 if self.substate == 0:
-                    self.request_maneuver("blind drive", NotImplemented, 0, 3)
+                    self.request_maneuver("blind drive", speed=3)
 
                     if self.bump_status.value:
                         self.bump_status.value = False  #refresh wall hit event after it happened
@@ -327,7 +312,7 @@ class TaskCourse:
                         self.substate = 1
 
                 elif self.substate == 1:
-                    if displacement >= 15:
+                    if displacement >= 10:
                         self.request_maneuver("stop", 0, 0, 0)
                         self.substate = 2
 
@@ -341,11 +326,11 @@ class TaskCourse:
                     if self.maneuver_complete():
                         self.start_position_left = self.left_position_cm.value
                         self.start_position_right = self.right_position_cm.value
-                        self.request_maneuver("blind drive", 45, 0, 2)
+                        self.request_maneuver("blind drive", 35, 0, 2)
                         self.substate = 4
 
                 elif self.substate == 4:
-                    if displacement >= 45:
+                    if displacement >= 35:
                         self.request_maneuver("stop", 0, 0, 0)
                         self.substate = 5
 
@@ -354,20 +339,43 @@ class TaskCourse:
                     if self.maneuver_complete():
                         self.start_position_left = self.left_position_cm.value
                         self.start_position_right = self.right_position_cm.value
-                        self.request_maneuver("blind drive", 45, 0, -2)
+                        self.request_maneuver("blind drive", 35, 0, -2)
                         self.substate = 6
 
                 elif self.substate == 6:
-                    if displacement <= -45:
+                    if displacement <= -35:
                         self.request_maneuver("stop", 0, 0, 0)
                         self.substate = 7
 
                 elif self.substate == 7:
                     if self.maneuver_complete():
+                        self.request_maneuver("angle point", angle=90, speed=4)
+                        self.substate = 8
+
+                elif self.substate == 8:
+                    if self.maneuver_complete():
+                        self.request_maneuver("blind drive", distance=7, speed=4)
+                        self.substate = 9
+
+                elif self.substate == 9:
+                    if self.maneuver_complete():
+                        self.request_maneuver("angle point", angle=180, speed=4)
+                        self.substate = 10
+
+                elif self.substate == 10:
+                    if self.maneuver_complete():
                         self.enter_state(self.LOOP_FIRST_HALF)
+
             
             elif self.state == self.LOOP_FIRST_HALF:
-                pass  # TODO: complete the first half of the loop.
+                # TODO: complete the first half of the loop.
+                if self.first_run:
+                    self.request_maneuver("line follow", speed=4)
+                    self.first_run = False
+
+                if self.substate == 0:
+                    pass
+
             elif self.state == self.LOOP_SECOND_HALF:
                 pass  # TODO: complete the second half of the loop.
             elif self.state == self.SLALOM_APPROACH:
