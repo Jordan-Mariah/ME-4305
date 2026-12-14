@@ -1,7 +1,8 @@
 """Skeletal taskcourse"""
 import time
 from time import ticks_diff, ticks_add
-ManeuverRequest = dict  # Keep the TypedDict definition for desktop use.
+from maneuver_request import ManeuverRequest
+from sensor_data import SensorData
 from tshare import Share
 from typing import Literal
 
@@ -35,7 +36,7 @@ class TaskCourse:
         self.bump_status = bump_status #true if bumped in garrage
         self.bump_flag = bump_flag
         self.ignore_right_bump = ignore_right_bump
-        self.sensor_data = sensor_data
+        self.sensor_data: SensorData = sensor_data.value
         self.left_position_cm = left_position_cm
         self.right_position_cm = right_position_cm
         self.maneuver_request: ManeuverRequest = maneuver_request.value
@@ -58,7 +59,7 @@ class TaskCourse:
         self.start_position_right = self.right_position_cm.value #position at the start of the state
         self.start_position_left = self.left_position_cm.value #starting positions so that we can get displacement
 
-        imu = self.sensor_data.value["imu"]
+        imu = self.sensor_data["imu"]
         if imu is not None:
             self.start_heading = imu[0]
 
@@ -137,14 +138,23 @@ class TaskCourse:
                 self.linesense_flag.value = True
                 self.imu_flag.value = True
 
-                imu = self.sensor_data.value["imu"]
-                sensor_time = self.sensor_data.value["sensor_time_us"]
+                imu = self.sensor_data["imu"]
+                sensor_time = self.sensor_data["sensor_time_us"]
 
                 if imu is None or sensor_time is None:
                     yield self.state
                     continue
 
-                print(self.start_event.value)                    
+                # Flip on start
+                if self.substate == 0:
+                    self.request_maneuver("angle point", angle= 180, speed= 2)
+                    self.substate = 1
+
+                # Start loop
+                elif self.substate == 1:
+                    if self.maneuver_complete():
+                        self.enter_state(self.LOOP_FIRST_HALF)
+
 
                 if False:
                     print("bingus out!")
@@ -152,13 +162,12 @@ class TaskCourse:
 
 
             # ----Begin main course loop----
-            # ----Begin main course loop----
             elif self.state == self.PRE_LANE:
                 if self.first_run:
                     self.linesense_flag.value = True
                     self.imu_flag.value = True
 
-                    imu = self.sensor_data.value["imu"]
+                    imu = self.sensor_data["imu"]
                     if imu is None:
                         yield self.state
                         continue
@@ -186,7 +195,7 @@ class TaskCourse:
                     self.substate = 0
                     self.first_run = False
 
-                line_detected = self.sensor_data.value["line_detected"]
+                line_detected = self.sensor_data["line_detected"]
                 print("Lane change:", self.substate, "line:", line_detected)
 
                 if self.substate == 0:
@@ -216,8 +225,8 @@ class TaskCourse:
                     - self.start_position_left - self.start_position_right
                 ) / 2
 
-                if displacement > 20 and self.sensor_data.value["white_background"]:
-                    imu = self.sensor_data.value["imu"]
+                if displacement > 20 and self.sensor_data["white_background"]:
+                    imu = self.sensor_data["imu"]
                     if imu is not None:
                         print("Garage heading:", imu[0], "degrees")
                     self.enter_state(self.GARAGE_ENTRY)
@@ -226,7 +235,7 @@ class TaskCourse:
                 print(
                     "Entry:", self.substate,
                     "Mode:", self.maneuver_request["mode"],
-                    "IMU:", self.sensor_data.value["imu"],
+                    "IMU:", self.sensor_data["imu"],
                     "Status:", self.maneuver_status.value
                 )
                 if self.first_run:
@@ -289,7 +298,7 @@ class TaskCourse:
                     self.request_maneuver("line follow", 0, 0, 2)
                     self.first_run = False
 
-                if self.sensor_data.value["all_black"]:
+                if self.sensor_data["all_black"]:
                     self.request_maneuver("stop", 0, 0, 0)
                     self.enter_state(self.CUP_MOVE)
                 
@@ -312,7 +321,7 @@ class TaskCourse:
                         self.substate = 1
 
                 elif self.substate == 1:
-                    if displacement >= 10:
+                    if displacement >= 7.5:
                         self.request_maneuver("stop", 0, 0, 0)
                         self.substate = 2
 
@@ -326,11 +335,11 @@ class TaskCourse:
                     if self.maneuver_complete():
                         self.start_position_left = self.left_position_cm.value
                         self.start_position_right = self.right_position_cm.value
-                        self.request_maneuver("blind drive", 35, 0, 2)
+                        self.request_maneuver("blind drive", 38.5, 0, 2)
                         self.substate = 4
 
                 elif self.substate == 4:
-                    if displacement >= 35:
+                    if displacement >= 38.5:
                         self.request_maneuver("stop", 0, 0, 0)
                         self.substate = 5
 
@@ -339,11 +348,11 @@ class TaskCourse:
                     if self.maneuver_complete():
                         self.start_position_left = self.left_position_cm.value
                         self.start_position_right = self.right_position_cm.value
-                        self.request_maneuver("blind drive", 35, 0, -2)
+                        self.request_maneuver("blind drive", 38.5, 0, -2)
                         self.substate = 6
 
                 elif self.substate == 6:
-                    if displacement <= -35:
+                    if displacement <= -38.5:
                         self.request_maneuver("stop", 0, 0, 0)
                         self.substate = 7
 
@@ -354,7 +363,7 @@ class TaskCourse:
 
                 elif self.substate == 8:
                     if self.maneuver_complete():
-                        self.request_maneuver("blind drive", distance=7, speed=4)
+                        self.request_maneuver("blind drive", distance=12.5, speed=4)
                         self.substate = 9
 
                 elif self.substate == 9:
@@ -368,22 +377,64 @@ class TaskCourse:
 
             
             elif self.state == self.LOOP_FIRST_HALF:
-                # TODO: complete the first half of the loop.
+                # Begin following loop
                 if self.first_run:
                     self.request_maneuver("line follow", speed=4)
                     self.first_run = False
 
+                imu = self.sensor_data["imu"]
+                print(f"1st: {imu[0]}")
+
+
+                # Check if in 3rd quadrant of loop. Move to next state if so
                 if self.substate == 0:
-                    pass
+                    if imu is not None and imu[0] >= 0 and imu[0] <= 90:
+                        self.enter_state(self.LOOP_SECOND_HALF)
 
             elif self.state == self.LOOP_SECOND_HALF:
-                pass  # TODO: complete the second half of the loop.
+                if self.first_run:
+                    self.first_run = False
+
+                imu = self.sensor_data["imu"]
+                print(f"2nd: {imu[0]}")
+
+
+                # Check if roughly alligned with bottom of loop. Move to next state if so
+                if self.substate == 0:
+                    if imu is not None and imu[0] >= 177:
+                        self.enter_state(self.SLALOM_APPROACH)
+
             elif self.state == self.SLALOM_APPROACH:
-                pass  # TODO: approach the slalom.
+                # Start driving forward.
+                if self.first_run:
+                    self.request_maneuver("blind drive", speed=4)
+                    self.first_run = False
+
+                # Wait for an all white backround (leave the loop)
+                if self.substate == 0:
+                    if self.sensor_data["white_background"]:
+                        self.substate = 1
+
+                # Wait for line sensor to pick up the slalom start
+                if self.substate == 1:
+                    if self.sensor_data["line_detected"]:
+                        self.enter_state(self.SLALOM)
+
+
             elif self.state == self.SLALOM:
-                pass  # TODO: complete the slalom.
+                # Start traversing the slalom
+                if self.first_run:
+                    self.request_maneuver("line follow", speed=2)
+                    self.first_run = False
+
+                # Wait for tip of endpoint
+                if self.substate == 0:
+                    if self.sensor_data["white_background"]:
+                        self.enter_state(self.REVERSE_PARK)
+
+
             elif self.state == self.REVERSE_PARK:
-                pass  # TODO: reverse into the parking space.
+                self.end_run()  # TODO: reverse into the parking space.
             elif self.state == self.VICTORY:
                 pass  # TODO: perform the victory maneuver.
             elif self.state == self.FINISHED:
