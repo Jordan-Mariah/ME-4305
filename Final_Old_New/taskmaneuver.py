@@ -36,8 +36,8 @@ class TaskManeuver:
     HEADING_KP: float = 0.1 #this is a complete guess rn (TUNE)
     HEADING_KI: float = 0.0 #this is a complete guess rn (TUNE)
 
-    LINE_KP: float = 0.0035 #this is a complete guess rn (TUNE) [1/cm / mm]: 
-    LINE_KI: float = 0.0025 #this is a complete guess rn (TUNE) [1/cm / (mm * s)]
+    LINE_KP: float = 0.0075 #this is a complete guess rn (TUNE) [1/cm / mm]: 
+    LINE_KI: float = 0.0015 #this is a complete guess rn (TUNE) [1/cm / (mm * s)]
 
     LANE_DISTANCE: float = 20.0
 
@@ -233,7 +233,7 @@ class TaskManeuver:
                     self.starting_omega if self.starting_omega != 0 else omega
                 )
 
-                if self.relative_displacement > self.starting_displacement and self.mode == "blind drive":
+                if abs(self.relative_displacement) > abs(self.starting_displacement) and self.mode == "blind drive":
                     self.maneuver_status.set({
                         "ID": self.active_request_id,
                         "status": "complete"

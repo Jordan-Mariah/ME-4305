@@ -140,7 +140,6 @@ class TaskCourse:
 
                 imu = self.sensor_data["imu"]
                 sensor_time = self.sensor_data["sensor_time_us"]
-                self.request_maneuver("line follow", speed=4)
 
                 if imu is None or sensor_time is None:
                     yield self.state
@@ -148,13 +147,7 @@ class TaskCourse:
 
                 # Flip on start
                 if self.substate == 0:
-                    self.request_maneuver("angle point", angle= 180, speed= 2)
-                    self.substate = 1
-
-                # Start loop
-                elif self.substate == 1:
-                    if self.maneuver_complete():
-                        self.enter_state(self.LOOP_FIRST_HALF)
+                    self.enter_state(self.SLALOM)
 
 
                 if False:
@@ -435,9 +428,24 @@ class TaskCourse:
 
 
             elif self.state == self.REVERSE_PARK:
-                self.end_run()  # TODO: reverse into the parking space.
+                # First orient away from finish point
+                if self.first_run:
+                    self.request_maneuver("angle point", angle= 50, speed=4)
+                    self.first_run = False
+
+                # Wait for orientation, then drive backward set distance
+                if self.substate == 0:
+                    if self.maneuver_complete():
+                        self.request_maneuver("blind drive", distance=38.1, speed= -4)
+                        self.substate = 1
+
+                # Final point reached!
+                if self.substate == 1:
+                    if self.maneuver_complete():
+                        self.state = self.VICTORY
+
             elif self.state == self.VICTORY:
-                pass  # TODO: perform the victory maneuver.
+                self.end_run()  # TODO: perform the victory maneuver.
             elif self.state == self.FINISHED:
                 pass  # TODO: hold position after completing the course.
             elif self.state == self.FAULT:
