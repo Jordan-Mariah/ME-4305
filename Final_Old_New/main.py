@@ -3,27 +3,48 @@
 import os
 import gc
 from taskmotor import TaskMotor
+gc.collect()
 from taskmaneuver import TaskManeuver
+gc.collect()
 from taskuser import TaskUser
+gc.collect()
 from taskcourse import TaskCourse
+gc.collect()
 from tasksensor import TaskSensor
+gc.collect()
 from taskimu import TaskImu
+gc.collect()
 from tshare import Share
+gc.collect()
 from time import ticks_ms, ticks_diff, sleep_ms
+gc.collect()
 from array import array
+gc.collect()
 from driver import Motor
+gc.collect()
 from encoder import Encoder
+gc.collect()
 from taskbutton import TaskButton
+gc.collect()
 from PIDcontroler import PID
+gc.collect()
 from discrete_pi import DiscretePI
+gc.collect()
 from taskbutton import TaskButton
+gc.collect()
 from taskbump import TaskBump
+gc.collect()
 from line_calibration import load_calibration, save_calibration
+gc.collect()
 from pyb import Timer, Pin, USB_VCP, I2C
+gc.collect()
 from IMU import BNO055, IMU_I2C_BUS
+gc.collect()
 from IMU_calibration import load_imu_calibration, save_imu_calibration
+gc.collect()
 # type: ignore
 import cotask
+gc.collect()
 
 
 #creates the driver and task objects, then repeatedly schedules their generators

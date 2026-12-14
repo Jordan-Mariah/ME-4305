@@ -140,6 +140,7 @@ class TaskCourse:
 
                 imu = self.sensor_data["imu"]
                 sensor_time = self.sensor_data["sensor_time_us"]
+                self.request_maneuver("line follow", speed=4)
 
                 if imu is None or sensor_time is None:
                     yield self.state
