@@ -135,19 +135,21 @@ class TaskCourse:
 
             # ----Begin testing loop----
             elif self.state == self.TEST:
-                self.linesense_flag.value = True
-                self.imu_flag.value = True
+                if self.first_run:
+                    self.linesense_flag.value = True
+                    self.imu_flag.value = True
 
-                imu = self.sensor_data["imu"]
-                sensor_time = self.sensor_data["sensor_time_us"]
+                    imu = self.sensor_data["imu"]
+                    sensor_time = self.sensor_data["sensor_time_us"]
 
-                if imu is None or sensor_time is None:
-                    yield self.state
-                    continue
+                    if imu is None or sensor_time is None:
+                        yield self.state
+                        continue
 
-                # Flip on start
+                    self.first_run = False
+
                 if self.substate == 0:
-                    self.enter_state(self.SLALOM)
+                    pass
 
 
                 if False:

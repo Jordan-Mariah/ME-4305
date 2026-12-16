@@ -41,24 +41,16 @@ class TaskUser:
         self.left_test_flag = left_test_flag
         self.right_test_flag = right_test_flag
         self.line_follow_flag = line_follow_flag
-        self.lane_change_flag = lane_change_flag
-        self.lane_change_dir = lane_change_dir
         self.start_flag = start_event
         self.selected_track = selected_track
         self.manuever_request: ManeuverRequest = maneuver_request.value
         #added this sensor flag 
         self.sensor_flag = sensor_flag
         self.imu_flag = imu_flag
-        self.following_target = following_target
-        self.left_data = left_data
-        self.right_data = right_data
         self.next_effort = next_effort
         #The proportional gain is set through p/P- shared
         self.next_kp = next_kp
         self.serial = serial
-        self.motor_period_ms = motor_period_ms
-        self.ui_period_ms = ui_period_ms
-        self.battery_voltage = battery_voltage
         self.motor_test = motor_test
         self.exit_initiated = False
 
@@ -91,20 +83,7 @@ class TaskUser:
 
     #added a way to enter velocity and proportional gain as a user
     def print_help(self):
-        print("Welcome to the user interface! Print one of the following commands to get started.")
-        print("+------------------------------------------------------------------------------+")
-        print("| ME 4305 Romi Tuning Interface Help Menu                                      |")
-        print("+-----+------------------------------------------------------------------------+")
-        print("| h/H | Print help menu                                                        |")
-        print("| c/C | Start course sequence                                                  |")
-        print("| t/T | Start test sequence                                                    |")
-        print("| v/V | Enter velocity setpoint rad/s                                          |")
-        print("| p/P | Enter proportional gain  in V/(rad/s)                                  |")
-        print("| w/W | Start line following                                                   |")
-        print("| s/S | Stop line following                                                    |")
-        print("| e/E | Exit interface                                                         |")
-        print("+-----+------------------------------------------------------------------------+")
-        print("Validation: signed decimal velocity +/-1000 rad/s; Kp 0.1000; max 24 characters.")
+        print("c: course, t: test, w/s: line")
 
     #returns true if test running, requested, or sending data and otherwise false
 

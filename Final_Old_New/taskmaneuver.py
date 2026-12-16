@@ -32,19 +32,20 @@ class TaskManeuver:
     MAX_TURN_RATIO: float = 0.5 # Max multiplier applied to target speed to stay on line
     MERGE_TURN_RATIO: float = 0.2 # Multiplier applied to target speed when changing lanes]
     HEADING_TOLLERANCE: float = 3.0 #starting tollerance (TUNE)
-    
-    HEADING_KP: float = 0.1 #this is a complete guess rn (TUNE)
-    HEADING_KI: float = 0.0 #this is a complete guess rn (TUNE)
-
-    LINE_POS_KP: float = 20.0 / 0.1 # [mm/s / mm]
-    LINE_POS_KI: float = 0 # [mm/s / (mm*s)]
-    LINE_DELTA_KP: float = 0.0035 # [1/cm / mm/s]: 
-    LINE_DELTA_KI: float = 0.0025 # [1/cm / (mm/s * s)]
 
     LANE_DISTANCE: float = 20.0
 
     WHEEL_RADIUS = 3.5 #cm
     TRACK_WIDTH = 7.0 #cm
+    IR_DISTANCE = 7.0 #cm
+
+    HEADING_KP: float = 0.1 #this is a complete guess rn (TUNE)
+    HEADING_KI: float = 0.0 #this is a complete guess rn (TUNE)
+
+    #LINE_POS_KP: float = float(2) # [cm/s / mm]
+    #LINE_POS_KI: float = float(0.0) # [cm/s / (mm*s)]
+    LINE_VEL_KP: float = float(2) # [1/s / mm]
+    LINE_VEL_KI: float = float(0.0) # [1/s / (mm * s)]
 
 
     '''1) determining whethere motor driver side is left or right 
@@ -80,8 +81,8 @@ class TaskManeuver:
         self.period_ms = period_ms
 
         # Create line follow PI controller
-        self.line_pos_PI = PID(kp=self.LINE_POS_KP, ki=self.LINE_POS_KI)
-        self.line_delta_PI = PID(kp=self.LINE_DELTA_KP, ki=self.LINE_DELTA_KI)
+        #self.line_pos_PI = PID(kp=self.LINE_POS_KP, ki=self.LINE_POS_KI) # Controller to get desired line velocity given position
+        self.line_vel_PI = PID(kp=self.LINE_VEL_KP, ki=self.LINE_VEL_KI) # Controller to get desired curve from given line velociy
 
         # Set starting values
         self.lin_disp_ref = 0.0
@@ -156,10 +157,10 @@ class TaskManeuver:
                     #go into state based on mode
                     elif self.mode == "line follow":
                         self.last_line_position = None
-                        self.last_curve = 0.0
+                        self.last_omega = 0.0
                         self.last_line_delta = 0.0
-                        self.line_pos_PI.reset()
-                        self.line_delta_PI.reset()
+                        #self.line_pos_PI.reset()
+                        self.line_vel_PI.reset()
                         self.state = self.S2_FOLLOW_LINE
 
                     elif self.mode == "stop":
@@ -189,44 +190,46 @@ class TaskManeuver:
 
             # Apply steering immediately after accepting a line-follow request.
             if self.state == self.S2_FOLLOW_LINE:
-                    # Line position is in mm; retain the last correction during line loss.
-                    # But turn off integral control so it doesnt accellerate
-                    line_position = self.sensor_data["line"]
-                    on_line = self.sensor_data["line_detected"]
+                # Line position is in mm; retain the last correction during line loss.
+                # But turn off integral control so it doesnt accellerate
+                line_position = self.sensor_data["line"]
+                on_line = self.sensor_data["line_detected"]
 
-                    # If not currently on line, maintain last curvature
-                    if not on_line:
-                        curve = self.last_curve
-                        self.last_line_position = None
+                # If not currently on line, maintain last curvature
+                if not on_line:
+                    omega = self.last_omega
+                    self.last_line_position = None
 
+                else:
+                    # If first encounter with line, wait one cycle to mesure line delta
+                    if self.last_line_position == None:
+                        self.last_line_position = line_position
+                        omega = self.last_omega
                     else:
-                        # If first encounter with line, wait one cycle to mesure line delta
-                        if self.last_line_position == None:
-                            self.last_line_position = line_position
-                            curve = self.last_curve
-                        else:
-                            if line_position == None: line_position = 0.0 # Fallback if line sensor bugs 
+                        if line_position == None: line_position = 0.0 # Fallback if line sensor bugs 
 
-                            # Mesure change in line position
-                            line_delta = (line_position - self.last_line_position) / (self.dt / 1_000_000)
+                        # NOTE: Line follow was lobotomized for simplicity/robustness reasons.
 
-                            # Evaluate desired line_delta given line_position
-                            line_delta_target = self.line_pos_PI.next_output(0, line_position)
-                            curve = self.line_delta_PI.next_output(line_delta_target, line_delta)
+                        # Mesure change in line position [mm/us] -> [cm/s]
+                        #line_vel = (line_position - self.last_line_position) / self.dt * (1_000_000 / 10)
 
-                    # Update motor targets
-                    self.set_targets_curve(self.starting_speed, curve)
+                        # Evaluate desired line_vel given line_position
+                        #line_vel_target = self.line_pos_PI.next_output(0, line_position)
 
+                        # Evaluate omega to achieve target line_vel
+                        omega = self.line_vel_PI.next_output(0, line_position)
+                        self.last_omega = omega
 
+                # Update motor targets
+                self.set_targets_rot(self.starting_speed, omega)
 
-
-                    # Check if target displacement has ellapsed
-                    # Note: maneuver will not stop by itself, just update maneuver_status
-                    if self.relative_displacement > self.starting_displacement and self.mode == "line follow":
-                        self.maneuver_status.set({
-                            "ID": self.active_request_id,
-                            "status": "complete"
-                        })
+                # Check if target displacement has ellapsed
+                # Note: maneuver will not stop by itself, just update maneuver_status
+                if self.relative_displacement > self.starting_displacement and self.mode == "line follow":
+                    self.maneuver_status.set({
+                        "ID": self.active_request_id,
+                        "status": "complete"
+                    })
 
 
 

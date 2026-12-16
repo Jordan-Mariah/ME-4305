@@ -6,7 +6,6 @@ from encoder import Encoder
 from tshare import Share
 from PIDcontroler import PID
 from observer import Observer, OBSERVER_PERIOD_MS
-from discrete_pi import DiscretePI
 from math import pi, isfinite, sin, radians
 import line_sensor
 
@@ -91,8 +90,6 @@ class TaskMotor:
         if velocity_feedback not in ("encoder", "observer"):
             raise ValueError("Feedback must be encoder or observer")
         self.velocity_feedback = velocity_feedback
-        if isinstance(self.pid, DiscretePI) and velocity_feedback != "observer":
-            raise ValueError("Discrete PI requires observer feedback")
     
         
         if period_ms <= 0:
@@ -267,8 +264,6 @@ class TaskMotor:
         self.applied_voltage = (
             applied_effort / self.driver_sign * self.battery_voltage / 100
         )
-        if isinstance(self.pid, DiscretePI):
-            self.pid.update_integral(self.applied_voltage)
         return self.applied_voltage
 
     def feedback(self):
