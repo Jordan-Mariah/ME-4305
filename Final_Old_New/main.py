@@ -646,10 +646,14 @@ def main():
     finally:
         left_mot.disable()
         right_mot.disable()
-        profiler_reserve = None
+
+        # Open profiler reserve
+        del profiler_reserve
         gc.collect()
-        #print(cotask.task_list.profile())
-    
+
+        for pri in cotask.task_list.pri_list:
+            for task in pri[2:]:
+                print(task.profile())    
     
 
 
