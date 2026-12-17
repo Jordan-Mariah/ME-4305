@@ -9,11 +9,14 @@ class TaskImu:
     S1_READ_YAW = 1
 
     #sensor data is a shared diciotnary that we can access via the steering task
-    def __init__(self, imu: BNO055, imu_flag: Share,
+    def __init__(self, imu: BNO055, imu_flag: Share, imu_reset: Share,
                  sensor_data: Share):
         self.imu = imu
         self.imu_flag = imu_flag
+        self.imu_reset = imu_reset
         self.sensor_data = sensor_data
+
+        self.zero_yaw = 0
 
         self.state = self.S0_IDLE
         self.sensor_data.value["imu"] = None
@@ -35,8 +38,13 @@ class TaskImu:
                     self.state = self.S0_IDLE
 
                 else:
+                    #reset the yaw angle if requested
+                    if self.imu_reset.value:
+                        self.imu_reset.value = False
+                        self.zero_yaw = self.sensor_data.value["imu"][0] if self.sensor_data.value["imu"] is not None else self.imu.heading()
+
                     # Read heading(yaw angle) in degrees and yaw rate in degrees/s
-                    heading_deg = self.imu.heading()
+                    heading_deg = self.imu.heading() - self.zero_yaw
                     yaw_deg_s = self.imu.read_gyro_z()
 
                     # calc yaw rate to radians/s (steering equations)

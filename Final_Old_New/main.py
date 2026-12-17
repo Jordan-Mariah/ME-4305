@@ -333,6 +333,7 @@ def main():
     right_test_flag = Share(False, bool)
     line_follow_flag = Share(False, bool)
     imu_flag = Share(False, bool)
+    imu_reset = Share(False, bool)
     #preallocate a buffers for each wheel seperately.
     left_data = make_data()
     right_data = make_data()
@@ -507,8 +508,8 @@ def main():
         course_status = course_status,
         stop_latch = stop_latch,
         linesense_flag=sensor_flag,
-        imu_flag=imu_flag
-
+        imu_flag=imu_flag,
+        imu_reset=imu_reset
     )
 
     task_user = TaskUser(
@@ -557,7 +558,8 @@ def main():
     task_imu = TaskImu(
         imu=imu,
         imu_flag=imu_flag,
-        sensor_data=sensor_data
+        sensor_data=sensor_data,
+        imu_reset=imu_reset
     )
 
     '''while this is set up like a priority scheduler the priority of each is 1 so it behaves like a round robin scheduler'''

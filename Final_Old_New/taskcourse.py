@@ -30,7 +30,7 @@ class TaskCourse:
     def __init__(self, start_event: Share, selected_track, bump_status, bump_flag, ignore_right_bump, sensor_data,
                  left_position_cm, right_position_cm,
                  maneuver_request, maneuver_status, course_status, stop_latch,
-                 linesense_flag: Share, imu_flag: Share):
+                 linesense_flag: Share, imu_flag: Share, imu_reset: Share):
         self.start_event = start_event
         self.selected_track = selected_track
         self.bump_status = bump_status #true if bumped in garrage
@@ -45,6 +45,7 @@ class TaskCourse:
         self.stop_latch = stop_latch
         self.linesense_flag = linesense_flag
         self.imu_flag = imu_flag
+        self.imu_reset = imu_reset
         self.state = self.IDLE
         self.substate = 0
         self.request_id = 0
