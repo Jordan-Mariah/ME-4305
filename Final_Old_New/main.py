@@ -2,6 +2,7 @@
 """Schedule user interaction and both motor experiments."""
 import os
 import gc
+from profiler_at_home import print_profile
 from taskmotor import TaskMotor
 gc.collect()
 from taskmaneuver import TaskManeuver
@@ -651,12 +652,7 @@ def main():
         del profiler_reserve
         gc.collect()
 
-        print('│           │   │       │      │     DURATION (ms)     │     LATENCY (ms)      │\n'
-              '│ TASK NAME │PRI│PERIOD │ RUNS ├───────┬───────┬───────┼───────┬───────┬───────┤\n'
-              '│           │   │ (ms)  │      │  AVG  │  MAX  │ STDEV │  AVG  │  MAX  │ STDEV │\n')
-        for pri in cotask.task_list.pri_list:
-            for task in pri[2:]:
-                print(task.profile())
+        print_profile(cotask.task_list)
     
 
 
