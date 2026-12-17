@@ -66,22 +66,38 @@ LEFT_ENCODER_SIGN = -1
 RIGHT_DRIVER_SIGN = -1
 RIGHT_ENCODER_SIGN = -1
 
+# Task periods and priorities
+MANEUV_PERIOD_MS = 41
+COURSE_PERIOD_MS = 30
+MOTOR_PERIOD_MS = 35
+SENSOR_PERIOD_MS = 41
+IMU_PERIOD_MS = 41
+BUMP_PERIOD_MS = 30
+BUTTON_PERIOD_MS = 30
+UI_PERIOD_MS = 0
+
+MANEUV_PRIORITY = 3
+COURSE_PRIORITY = 1
+MOTOR_PRIORITY = 2
+SENSOR_PRIORITY = 3
+IMU_PRIORITY = 1
+BUMP_PRIORITY = 1
+BUTTON_PRIORITY = 1
+UI_PRIORITY = 0
+
+
 # Initial P gain in V/(rad/s) -tunned in testing
 INITIAL_KP = 0.6
 INITIAL_KI = 4.0
 
 # Keep timing in firmware configuration
-MANEUV_PERIOD_MS = 30
 
 #settings for observer and discrete PI implimentation
-MOTOR_PERIOD_MS = 20
 VELOCITY_FEEDBACK = "encoder" #how do we check speed, "encoder" or "observer"
 CONTROLLER_MODE = "original" #how do we control voltage to motors, "original" or "discrete_pi"
 PI_KP = 0.6
 PI_KI_SAMPLE = 4.0 * MOTOR_PERIOD_MS / 1000
 WHEEL_RADIUS_CM = 3.5
-UI_PERIOD_MS = 0
-SENSOR_PERIOD_MS = 50
 
 
 #PID parameters
@@ -551,7 +567,7 @@ def main():
         cotask.Task(
             maneuver.run(),
             name = "Maneuver",
-            priority = 1,
+            priority = MANEUV_PRIORITY,
             profile = True,
             period = MANEUV_PERIOD_MS
         )
@@ -561,15 +577,15 @@ def main():
         cotask.Task(
             task_button.run(),
             name="Button",
-            priority=1,
-            period=5,
+            priority=BUTTON_PRIORITY,
+            period=BUTTON_PERIOD_MS,
             profile=True,
         )
     )
 
     for motor_task, task_name in ((left_motor, "Left Motor"), (right_motor, "Right Motor")):
         cotask.task_list.append(
-            cotask.Task(motor_task.run(), name=task_name, priority=1,
+            cotask.Task(motor_task.run(), name=task_name, priority=MOTOR_PRIORITY,
                         profile=True, period=MOTOR_PERIOD_MS)
         )
 
@@ -579,7 +595,7 @@ def main():
         cotask.Task(
             task_user.run(),
             name = "User Input",
-            priority = 0,
+            priority = UI_PRIORITY,
             profile = True,
             period = UI_PERIOD_MS
         )
@@ -592,7 +608,7 @@ def main():
         cotask.Task(
             task_sensor.run(),
             name = "Sensor Reader",
-            priority = 1,
+            priority = SENSOR_PRIORITY,
             profile = True,
             period = SENSOR_PERIOD_MS
         )
@@ -605,19 +621,19 @@ def main():
         cotask.Task(
             task_imu.run(),
             name = "IMU Reader",
-            priority = 1,
+            priority = IMU_PRIORITY,
             profile = True,
-            period = SENSOR_PERIOD_MS
+            period = IMU_PERIOD_MS
         )
     )
 
     cotask.task_list.append(
         cotask.Task(
             task_course.run(),
-            name = "IMU Reader",
-            priority = 1,
+            name = "Course",
+            priority = COURSE_PRIORITY,
             profile = True,
-            period = MANEUV_PERIOD_MS
+            period = COURSE_PERIOD_MS
         )
     )
 
@@ -625,8 +641,8 @@ def main():
         cotask.Task(
             task_bump.run(),
             name="Bump",
-            priority=1,
-            period=30,
+            priority=BUMP_PRIORITY,
+            period=BUMP_PERIOD_MS,
             profile=True,
             )
         )
