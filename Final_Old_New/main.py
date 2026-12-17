@@ -651,9 +651,12 @@ def main():
         del profiler_reserve
         gc.collect()
 
+        print('│           │   │       │      │     DURATION (ms)     │     LATENCY (ms)      │\n'
+              '│ TASK NAME │PRI│PERIOD │ RUNS ├───────┬───────┬───────┼───────┬───────┬───────┤\n'
+              '│           │   │ (ms)  │      │  AVG  │  MAX  │ STDEV │  AVG  │  MAX  │ STDEV │\n')
         for pri in cotask.task_list.pri_list:
             for task in pri[2:]:
-                print(task.profile())    
+                print(task.profile())
     
 
 
