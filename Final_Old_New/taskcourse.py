@@ -150,6 +150,7 @@ class TaskCourse:
                     self.first_run = False
 
                 if self.substate == 0:
+                    self.enter_state(self.GARAGE_EXIT)
                     pass
 
 
@@ -172,7 +173,7 @@ class TaskCourse:
                     self.course_heading = imu[0]
                     print("Course heading reference:", self.course_heading)
 
-                    self.request_maneuver("line follow", 40, 0, 6)
+                    self.request_maneuver("line follow", 40, 0, 12)
                     self.first_run = False
 
                 displacement = (
@@ -188,7 +189,7 @@ class TaskCourse:
                 if self.first_run:
                     self.linesense_flag.value = True
                     self.imu_flag.value = True
-                    self.request_maneuver("blind drive", speed=2, omega=-.5, distance=10)
+                    self.request_maneuver("blind drive", speed=10, omega=-.5, distance=10)
                     self.substate = 0
                     self.first_run = False
 
@@ -197,24 +198,23 @@ class TaskCourse:
 
                 if self.substate == 0:
                     if self.maneuver_complete() and not line_detected:
-                        self.request_maneuver("line follow", speed=3)
+                        self.request_maneuver("line follow", speed=7)
                         self.substate = 1
 
                 elif self.substate == 1:
                     if line_detected:
-                        self.request_maneuver("line follow", speed=3, distance=30)
+                        self.request_maneuver("line follow", speed=7, distance=70)
                         self.substate = 2
 
 
                 elif self.substate == 2:
                     if self.maneuver_complete():
                         self.enter_state(self.GARAGE_APPROACH)
-                        self.first_run = False
 
 
             elif self.state == self.GARAGE_APPROACH:
                 if self.first_run:
-                    self.request_maneuver("line follow", 0, 0, 3)
+                    self.request_maneuver("line follow", 0, 0, 4)
                     self.first_run = False
 
                 displacement = (
@@ -238,7 +238,7 @@ class TaskCourse:
                 if self.first_run:
                     # Align to absolute IMU heading 90 degrees.
                     print("ahhhhhhS")
-                    self.request_maneuver("angle point", 0, 90, 1)
+                    self.request_maneuver("angle point", 0, 90, 4)
                     self.substate = 0
                     self.first_run = False
 
@@ -246,7 +246,7 @@ class TaskCourse:
                     if self.maneuver_complete():
                         self.start_position_left = self.left_position_cm.value
                         self.start_position_right = self.right_position_cm.value
-                        self.request_maneuver("blind drive", 16.5, 0, 2)
+                        self.request_maneuver("blind drive", 14.5, 0, 4)
                         self.substate = 1
 
                 elif self.substate == 1:
@@ -255,12 +255,12 @@ class TaskCourse:
                         - self.start_position_left - self.start_position_right
                     ) / 2
 
-                    if displacement >= 16.5:
+                    if displacement >= 14.5:
                         self.request_maneuver("stop", 0, 0, 0)
                         self.substate = 2
 
                 elif self.substate == 2:
-                    self.request_maneuver("angle point", 0, 175, 2)
+                    self.request_maneuver("angle point", 0, 177, 4)
                     self.substate = 3
 
                 elif self.substate == 3:
@@ -268,107 +268,85 @@ class TaskCourse:
                         self.enter_state(self.GARAGE_TRAVERSE)
 
             elif self.state == self.GARAGE_TRAVERSE:
+                if self.first_run:
+                    self.request_maneuver("blind drive", speed=6, distance=40)
+                    self.first_run = False
 
                 if self.substate == 0:
-                    self.request_maneuver("blind drive", speed=3)
-
+                    if self.maneuver_complete():
+                        self.request_maneuver("blind drive", speed=3)
+                        self.substate = 1
+                
+                elif self.substate == 1:
                     if self.bump_status.value:
                         self.bump_status.value = False  #refresh wall hit event after it happened
-                        self.request_maneuver("stop", None, None, 0)   
-                        self.substate = 1
-
-                elif self.substate == 1:
-                     self.request_maneuver("blind drive", 3, 0, -2) 
-                     self.substate = 2
+                        self.substate = 2
 
                 elif self.substate == 2:
-                    self.request_maneuver("angle point", 0, 90, 2)
-                    self.substate = 3
+                     self.request_maneuver("blind drive", 1.5, 0, -4) 
+                     self.substate = 3
 
                 elif self.substate == 3:
+                    if self.maneuver_complete():
+                        self.request_maneuver("angle point", 0, 90, 4)
+                        self.substate = 4
+
+                elif self.substate == 4:
                     if self.maneuver_complete():
                         self.enter_state(self.GARAGE_EXIT)
 
             elif self.state == self.GARAGE_EXIT:
                 if self.first_run:
                     self.linesense_flag.value = True
-                    self.request_maneuver("line follow", 0, 0, 2)
+                    self.request_maneuver("line follow", 0, 0, 4)
                     self.first_run = False
 
                 if self.sensor_data["all_black"]:
-                    self.request_maneuver("stop", 0, 0, 0)
                     self.enter_state(self.CUP_MOVE)
                 
             elif self.state == self.CUP_MOVE:
                 if self.first_run:
-                    self.imu_flag.value = True
+                    print("alligning with cup")
+                    self.request_maneuver("blind drive", distance=5.5, speed=4)
                     self.first_run = False
 
-                displacement = (
-                    self.left_position_cm.value + self.right_position_cm.value
-                    - self.start_position_left - self.start_position_right
-                ) / 2
-
                 if self.substate == 0:
-                    # wait until stop at black line
                     if self.maneuver_complete():
-                        self.start_position_left = self.left_position_cm.value
-                        self.start_position_right = self.right_position_cm.value
-                        self.request_maneuver("blind drive", 0, 0, 2)
+                        print("turning to face cup")
+                        self.request_maneuver("angle point", angle=0, speed=4)
                         self.substate = 1
 
                 elif self.substate == 1:
-                    if displacement >= 7.5:
-                        self.request_maneuver("stop", 0, 0, 0)
+                    if self.maneuver_complete():
+                        print("driving to cup")
+                        self.request_maneuver("blind drive", distance=32.5, speed=6)
                         self.substate = 2
 
                 elif self.substate == 2:
                     if self.maneuver_complete():
-                        self.request_maneuver("angle point", 0, 0, 1)
+                        print("Back to cup start")
+                        self.request_maneuver("blind drive", distance=32.5, speed=-6)
                         self.substate = 3
 
                 elif self.substate == 3:
-                    # After alignment, measure a new 45 cm drive.
                     if self.maneuver_complete():
-                        self.start_position_left = self.left_position_cm.value
-                        self.start_position_right = self.right_position_cm.value
-                        self.request_maneuver("blind drive", 38.5, 0, 2)
+                        print("turning to face next cp")
+                        self.request_maneuver("angle point", angle=90, speed=4)
                         self.substate = 4
 
                 elif self.substate == 4:
-                    if displacement >= 38.5:
-                        self.request_maneuver("stop", 0, 0, 0)
+                    if self.maneuver_complete():
+                        print("driving to next cp")
+                        self.request_maneuver("blind drive", distance=4, speed=6)
                         self.substate = 5
 
                 elif self.substate == 5:
-                    # Wait for the forward stop, then measure reverse travel.
                     if self.maneuver_complete():
-                        self.start_position_left = self.left_position_cm.value
-                        self.start_position_right = self.right_position_cm.value
-                        self.request_maneuver("blind drive", 38.5, 0, -2)
-                        self.substate = 6
-
-                elif self.substate == 6:
-                    if displacement <= -38.5:
-                        self.request_maneuver("stop", 0, 0, 0)
-                        self.substate = 7
-
-                elif self.substate == 7:
-                    if self.maneuver_complete():
-                        self.request_maneuver("angle point", angle=90, speed=4)
-                        self.substate = 8
-
-                elif self.substate == 8:
-                    if self.maneuver_complete():
-                        self.request_maneuver("blind drive", distance=12.5, speed=4)
-                        self.substate = 9
-
-                elif self.substate == 9:
-                    if self.maneuver_complete():
+                        print("turning to face loop")
                         self.request_maneuver("angle point", angle=180, speed=4)
-                        self.substate = 10
-
-                elif self.substate == 10:
+                        self.substate = 6
+                        
+                elif self.substate == 6:
                     if self.maneuver_complete():
                         self.enter_state(self.LOOP_FIRST_HALF)
 
@@ -398,7 +376,7 @@ class TaskCourse:
 
                 # Check if roughly alligned with bottom of loop. Move to next state if so
                 if self.substate == 0:
-                    if imu is not None and imu[0] >= 177:
+                    if imu is not None and imu[0] >= 174:
                         self.enter_state(self.SLALOM_APPROACH)
 
             elif self.state == self.SLALOM_APPROACH:
@@ -421,7 +399,7 @@ class TaskCourse:
             elif self.state == self.SLALOM:
                 # Start traversing the slalom
                 if self.first_run:
-                    self.request_maneuver("line follow", speed=2)
+                    self.request_maneuver("line follow", speed=4)
                     self.first_run = False
 
                 # Wait for tip of endpoint
@@ -433,7 +411,7 @@ class TaskCourse:
             elif self.state == self.REVERSE_PARK:
                 # First orient away from finish point
                 if self.first_run:
-                    self.request_maneuver("angle point", angle= 50, speed=4)
+                    self.request_maneuver("angle point", angle= 45, speed=4)
                     self.first_run = False
 
                 # Wait for orientation, then drive backward set distance

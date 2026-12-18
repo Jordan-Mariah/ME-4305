@@ -44,8 +44,8 @@ class TaskManeuver:
 
     #LINE_POS_KP: float = float(2) # [cm/s / mm]
     #LINE_POS_KI: float = float(0.0) # [cm/s / (mm*s)]
-    LINE_VEL_KP: float = float(0.15) # [1/s / mm]
-    LINE_VEL_KI: float = float(0.0) # [1/s / (mm * s)]
+    LINE_VEL_KP: float = float(0.08) # [1/s / mm]
+    LINE_VEL_KI: float = float(0.0001) # [1/s / (mm * s)]
 
 
     '''1) determining whethere motor driver side is left or right 
@@ -129,7 +129,7 @@ class TaskManeuver:
                 and self.maneuver_request["request_id"]
                     != self.active_request_id
             ):
-                self.set_targets(0.0, 0.0, "stop")
+                #self.set_targets(0.0, 0.0, "stop") NOTE: Caused jerk, check this if ghosting occurs
                 self.state = self.S0_IDLE
 
             # Update accumulated displacement using both encoders (this is why this is in manuever)
@@ -338,8 +338,22 @@ class TaskManeuver:
 
     #function for setting left and right targets value shares for motor task
     def set_targets(self, left, right, mode="rad/s"):
-        self.left_target.set(float(left))
-        self.right_target.set(float(right))
+        max_step = 70.0 * self.period_ms / 1000.0
+
+        left_velocity = float(self.left_velocity.value)
+        right_velocity = float(self.right_velocity.value)
+
+        left_target = min(
+            max(float(left), left_velocity - max_step),
+            left_velocity + max_step,
+        )
+        right_target = min(
+            max(float(right), right_velocity - max_step),
+            right_velocity + max_step,
+        )
+
+        self.left_target.set(left_target)
+        self.right_target.set(right_target)
         self.left_mode.set(mode)
         self.right_mode.set(mode)
 
