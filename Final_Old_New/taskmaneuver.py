@@ -45,7 +45,7 @@ class TaskManeuver:
     #LINE_POS_KP: float = float(2) # [cm/s / mm]
     #LINE_POS_KI: float = float(0.0) # [cm/s / (mm*s)]
     LINE_VEL_KP: float = float(0.08) # [1/s / mm]
-    LINE_VEL_KI: float = float(0.0001) # [1/s / (mm * s)]
+    LINE_VEL_KI: float = float(0.0002) # [1/s / (mm * s)]
 
 
     '''1) determining whethere motor driver side is left or right 
