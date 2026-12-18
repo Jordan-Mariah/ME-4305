@@ -41,7 +41,7 @@ class TaskImu:
                     #reset the yaw angle if requested
                     if self.imu_reset.value:
                         self.imu_reset.value = False
-                        self.zero_yaw = self.sensor_data.value["imu"][0] if self.sensor_data.value["imu"] is not None else self.imu.heading()
+                        self.zero_yaw = self.imu.heading() - self.sensor_data.value["imu"][0] if self.sensor_data.value["imu"] is not None else self.imu.heading()
 
                     # Read heading(yaw angle) in degrees and yaw rate in degrees/s
                     heading_deg = self.imu.heading() - self.zero_yaw
