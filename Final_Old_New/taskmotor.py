@@ -209,7 +209,7 @@ class TaskMotor:
                         applied_effort / self.driver_sign
                         * self.battery_voltage / 100
                     )
-                    self.observer.next_estimate(self.position_rad, self.applied_voltage)
+                    #self.observer.next_estimate(self.position_rad, self.applied_voltage)
 
             elif (self.state == self.S2_SET_RAD_PER_SEC_CL):
                 if self.mode.value != "rad/s" or any(flag.value for flag in self.test_flags):
@@ -219,7 +219,7 @@ class TaskMotor:
 
                 else:
                     voltage = self.control_velocity(self.target.value)
-                    self.observer.next_estimate(self.position_rad, voltage)
+                    #self.observer.next_estimate(self.position_rad, voltage)
 
             elif (self.state == self.S3_SET_CM_PER_SEC_CL):
                 if self.mode.value != "cm/s" or any(flag.value for flag in self.test_flags):
@@ -232,7 +232,7 @@ class TaskMotor:
                     #convert to rad/s from cm/s so that we can use the shared control_velocity func.
                     target_rad_s = self.target.value / self.wheel_radius_cm
                     voltage = self.control_velocity(target_rad_s)
-                    self.observer.next_estimate(self.position_rad, voltage)
+                    #self.observer.next_estimate(self.position_rad, voltage)
                     
 
             elif (self.state == self.S4_STOP):

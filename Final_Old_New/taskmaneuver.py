@@ -44,7 +44,7 @@ class TaskManeuver:
 
     #LINE_POS_KP: float = float(2) # [cm/s / mm]
     #LINE_POS_KI: float = float(0.0) # [cm/s / (mm*s)]
-    LINE_VEL_KP: float = float(2) # [1/s / mm]
+    LINE_VEL_KP: float = float(0.15) # [1/s / mm]
     LINE_VEL_KI: float = float(0.0) # [1/s / (mm * s)]
 
 
